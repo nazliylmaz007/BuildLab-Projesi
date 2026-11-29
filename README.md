@@ -193,6 +193,43 @@ Kariyere göre filtrelemek için geçerli kariyer ObjectId'si sağlayın:
 GET /api/events?careerId=674abc1234567890abcdef01
 ```
 
+### `POST /api/auth/register`
+
+Kullanıcı oluşturur ve 7 günlük JWT döndürür. `role`, `skills` ve `colorBlindMode` isteğe bağlıdır.
+
+```json
+{
+  "fullName": "Ada Yılmaz",
+  "username": "adayilmaz",
+  "email": "ada@example.com",
+  "password": "gucluSifre123",
+  "role": "developer",
+  "skills": ["JavaScript", "Node.js"],
+  "colorBlindMode": "none"
+}
+```
+
+### `POST /api/auth/login`
+
+Kullanıcı bilgilerini doğrular ve 7 günlük JWT döndürür.
+
+```json
+{
+  "email": "ada@example.com",
+  "password": "gucluSifre123"
+}
+```
+
+### `PATCH /api/auth/accessibility/:id`
+
+Kullanıcının renk körlüğü erişilebilirlik tercihini günceller. `:id` bir MongoDB ObjectId, `colorBlindMode` ise `none`, `protanopia`, `deuteranopia` veya `tritanopia` olmalıdır.
+
+```json
+{
+  "colorBlindMode": "deuteranopia"
+}
+```
+
 ## Hata yanıtları
 
 Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `500` hatalarında ayrıca `error` alanı bulunabilir.
@@ -205,8 +242,8 @@ Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `50
 
 | HTTP durumu | Anlamı |
 | --- | --- |
-| `400` | Geçersiz MongoDB ObjectId veya `careerId` biçimi |
-| `404` | Kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
+| `400` | Geçersiz istek, kimlik bilgileri veya model doğrulaması |
+| `404` | Kullanıcı, kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
 | `500` | Beklenmeyen sunucu/veritabanı hatası |
 | `503` | Sağlık kontrolünde MongoDB bağlantısı etkin değil |
 
