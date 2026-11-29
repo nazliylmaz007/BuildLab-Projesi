@@ -230,6 +230,46 @@ Kullanıcının renk körlüğü erişilebilirlik tercihini günceller. `:id` bi
 }
 ```
 
+### Kullanıcı profilleri ve takip
+
+#### `GET /api/users`
+
+Kullanıcı listesini şifre alanı olmadan döndürür. İsteğe bağlı `skill` beceri
+dizisinde eşleşme, `search` ise ad veya kullanıcı adında büyük/küçük harfe
+duyarsız metin eşleşmesi yapar.
+
+```http
+GET /api/users?skill=Java&search=hatice
+```
+
+#### `GET /api/users/:id`
+
+Kullanıcı profilini şifre hariç döndürür; `followers` ve `following` listeleri
+`fullName`, `username` ve `role` alanlarıyla doldurulur.
+
+#### `PUT /api/users/profile` (Korumalı)
+
+`Authorization: Bearer <token>` başlığını göndererek kendi profil alanlarınızı
+güncelleyin. İstek gövdesinde `fullName`, `bio`, `skills`, `githubUrl`,
+`linkedinUrl`, `role` ve `colorBlindMode` alanlarından istenenleri sağlayın.
+
+```json
+{
+  "fullName": "Hatice Eroğlu",
+  "bio": "Node.js geliştiricisi",
+  "skills": ["Java", "Node.js"],
+  "githubUrl": "https://github.com/hatice",
+  "linkedinUrl": "https://www.linkedin.com/in/hatice",
+  "role": "developer",
+  "colorBlindMode": "none"
+}
+```
+
+#### `POST /api/users/:id/follow` (Korumalı)
+
+`Authorization: Bearer <token>` ile kullanıcıyı takip eder; tekrar çağrıldığında
+takipten çıkarır. Kendini takip etme isteği `400` döndürür.
+
 ### Projeler ve Lab'lar
 
 Korumalı uç noktalarda kayıt veya giriş yanıtındaki JWT'yi şu başlıkla gönderin:
@@ -287,6 +327,23 @@ Projeye yorum ekler ve güncel yorum listesini döndürür.
 }
 ```
 
+#### `PUT /api/projects/:id` (Korumalı)
+
+Proje veya Lab başlığı, açıklaması, türü, teknoloji listesi, depo/demo URL'leri
+ve `lookingForTeam` alanını günceller. Yalnızca sahibi güncelleyebilir; diğer
+kullanıcılar `403` alır.
+
+```json
+{
+  "description": "Yeni açıklama",
+  "lookingForTeam": false
+}
+```
+
+#### `DELETE /api/projects/:id` (Korumalı)
+
+Proje veya Lab'ı siler. Yalnızca sahibi silebilir; diğer kullanıcılar `403` alır.
+
 ## Hata yanıtları
 
 Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `500` hatalarında ayrıca `error` alanı bulunabilir.
@@ -301,7 +358,8 @@ Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `50
 | --- | --- |
 | `400` | Geçersiz istek, kimlik bilgileri veya model doğrulaması |
 | `401` | Korumalı uç noktada token eksik, geçersiz veya süresi dolmuş |
-| `404` | Kullanıcı, kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
+| `403` | Proje/Lab sahibi olmayan kullanıcının güncelleme veya silme isteği |
+| `404` | Kullanıcı, proje/Lab, kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
 | `500` | Beklenmeyen sunucu/veritabanı hatası |
 | `503` | Sağlık kontrolünde MongoDB bağlantısı etkin değil |
 

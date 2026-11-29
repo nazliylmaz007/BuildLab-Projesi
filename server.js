@@ -172,6 +172,161 @@ app.patch("/api/auth/accessibility/:id", async (req, res, next) => {
   }
 });
 
+app.get("/api/users", async (req, res, next) => {
+  try {
+    const { skill, search } = req.query;
+    const filter = {};
+
+    if (skill !== undefined) {
+      if (typeof skill !== "string" || !skill.trim()) {
+        return res.status(400).json({
+          message: "skill parametresi boş olmayan bir beceri adı olmalıdır."
+        });
+      }
+      filter.skills = skill.trim();
+    }
+
+    if (search !== undefined) {
+      if (typeof search !== "string" || !search.trim()) {
+        return res.status(400).json({
+          message: "search parametresi boş olmayan bir arama metni olmalıdır."
+        });
+      }
+      const escapedSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const searchPattern = new RegExp(escapedSearch, "i");
+      filter.$or = [
+        { fullName: searchPattern },
+        { username: searchPattern }
+      ];
+    }
+
+    const users = await User.find(filter).select("-password");
+    return res.status(200).json(users);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/users/:id", async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz kullanıcı ID formatı."
+      });
+    }
+
+    const user = await User.findById(id)
+      .select("-password")
+      .populate("followers", "fullName username role")
+      .populate("following", "fullName username role");
+
+    if (!user) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+
+    return res.status(200).json(user);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.put("/api/users/profile", auth, async (req, res, next) => {
+  try {
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+      ? req.body
+      : {};
+    const allowedFields = [
+      "fullName",
+      "bio",
+      "skills",
+      "githubUrl",
+      "linkedinUrl",
+      "role",
+      "colorBlindMode"
+    ];
+    const updates = {};
+
+    allowedFields.forEach((field) => {
+      if (Object.prototype.hasOwnProperty.call(body, field)) {
+        updates[field] = body[field];
+      }
+    });
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({
+        message: "Güncellenecek profil alanı sağlanmalıdır."
+      });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.userId,
+      { $set: updates },
+      { new: true, runValidators: true }
+    ).select("-password");
+
+    if (!user) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+
+    return res.status(200).json(user);
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.post("/api/users/:id/follow", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz kullanıcı ID formatı."
+      });
+    }
+    if (new mongoose.Types.ObjectId(id).equals(req.userId)) {
+      return res.status(400).json({
+        message: "Kendinizi takip edemezsiniz."
+      });
+    }
+
+    const [currentUser, targetUser] = await Promise.all([
+      User.findById(req.userId),
+      User.findById(id)
+    ]);
+    if (!currentUser || !targetUser) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+
+    const alreadyFollowing = currentUser.following.some(
+      (followingId) => followingId.equals(targetUser._id)
+    );
+    const currentUserUpdate = alreadyFollowing
+      ? { $pull: { following: targetUser._id } }
+      : { $addToSet: { following: targetUser._id } };
+    const targetUserUpdate = alreadyFollowing
+      ? { $pull: { followers: currentUser._id } }
+      : { $addToSet: { followers: currentUser._id } };
+
+    await Promise.all([
+      User.updateOne({ _id: currentUser._id }, currentUserUpdate),
+      User.updateOne({ _id: targetUser._id }, targetUserUpdate)
+    ]);
+
+    return res.status(200).json({ following: !alreadyFollowing });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 app.get("/api/health", (req, res) => {
   const databaseConnected = mongoose.connection.readyState === 1;
 
@@ -450,6 +605,93 @@ app.post("/api/projects/:id/comments", auth, async (req, res, next) => {
     if (error.name === "ValidationError" || error.name === "CastError") {
       return res.status(400).json({ message: error.message });
     }
+    return next(error);
+  }
+});
+
+app.put("/api/projects/:id", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz proje ID formatı."
+      });
+    }
+
+    const project = await Project.findById(id);
+    if (!project) {
+      return res.status(404).json({
+        message: "Proje veya Lab bulunamadı."
+      });
+    }
+    if (project.owner.toString() !== req.userId) {
+      return res.status(403).json({
+        message: "Bu projeyi güncelleme yetkiniz yok."
+      });
+    }
+
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+      ? req.body
+      : {};
+    const allowedFields = [
+      "title",
+      "description",
+      "type",
+      "techStack",
+      "repoUrl",
+      "liveUrl",
+      "lookingForTeam"
+    ];
+    let hasUpdates = false;
+    allowedFields.forEach((field) => {
+      if (Object.prototype.hasOwnProperty.call(body, field)) {
+        project.set(field, body[field]);
+        hasUpdates = true;
+      }
+    });
+
+    if (!hasUpdates) {
+      return res.status(400).json({
+        message: "Güncellenecek proje alanı sağlanmalıdır."
+      });
+    }
+
+    await project.save();
+    return res.status(200).json(project);
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.delete("/api/projects/:id", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz proje ID formatı."
+      });
+    }
+
+    const project = await Project.findById(id);
+    if (!project) {
+      return res.status(404).json({
+        message: "Proje veya Lab bulunamadı."
+      });
+    }
+    if (project.owner.toString() !== req.userId) {
+      return res.status(403).json({
+        message: "Bu projeyi silme yetkiniz yok."
+      });
+    }
+
+    await project.deleteOne();
+    return res.status(200).json({
+      message: "Proje veya Lab silindi."
+    });
+  } catch (error) {
     return next(error);
   }
 });

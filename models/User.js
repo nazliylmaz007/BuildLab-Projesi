@@ -35,6 +35,30 @@ const userSchema = new mongoose.Schema(
       type: [String],
       default: []
     },
+    bio: {
+      type: String,
+      trim: true,
+      maxlength: 300,
+      default: ""
+    },
+    githubUrl: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    linkedinUrl: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    followers: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User"
+    }],
+    following: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User"
+    }],
     colorBlindMode: {
       type: String,
       enum: ["none", "protanopia", "deuteranopia", "tritanopia"],
