@@ -230,6 +230,63 @@ Kullanıcının renk körlüğü erişilebilirlik tercihini günceller. `:id` bi
 }
 ```
 
+### Projeler ve Lab'lar
+
+Korumalı uç noktalarda kayıt veya giriş yanıtındaki JWT'yi şu başlıkla gönderin:
+
+```http
+Authorization: Bearer <token>
+```
+
+#### `GET /api/projects`
+
+Projeleri ve Lab'ları yeniden eskiye sıralı döndürür. Her kaydın `owner` ve
+`collaborators` alanları `fullName`, `username` ve `role` ile doldurulur.
+İsteğe bağlı `type=project|lab` ve teknoloji adına göre `tech=Java` filtreleri
+kullanılabilir.
+
+```http
+GET /api/projects?type=lab&tech=Java
+```
+
+#### `POST /api/projects` (Korumalı)
+
+Giriş yapmış kullanıcı adına yeni proje veya Lab oluşturur. `type` ve
+`techStack` isteğe bağlıdır; `owner` JWT'den atanır.
+
+```json
+{
+  "title": "Java ile Görev Takip Labı",
+  "description": "Birlikte görev takip uygulaması geliştirmek için açık Lab.",
+  "type": "lab",
+  "techStack": ["Java", "Spring Boot"],
+  "repoUrl": "https://github.com/ornek/gorev-takip",
+  "liveUrl": "https://ornek.example",
+  "lookingForTeam": true
+}
+```
+
+Başarılı oluşturma `201` ve oluşturulan kaydı döndürür.
+
+#### `POST /api/projects/:id/join` (Korumalı)
+
+Ekip arkadaşı arayan bir projeye/Lab'a katılır; tekrar çağrıldığında ayrılır.
+Proje sahibi kendisini ekip üyesi olarak ekleyemez.
+
+#### `POST /api/projects/:id/like` (Korumalı)
+
+Beğeni ekler veya mevcut beğeniyi geri alır; güncel proje kaydını döndürür.
+
+#### `POST /api/projects/:id/comments` (Korumalı)
+
+Projeye yorum ekler ve güncel yorum listesini döndürür.
+
+```json
+{
+  "text": "Bu Lab'a katılmak isterim."
+}
+```
+
 ## Hata yanıtları
 
 Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `500` hatalarında ayrıca `error` alanı bulunabilir.
@@ -243,6 +300,7 @@ Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `50
 | HTTP durumu | Anlamı |
 | --- | --- |
 | `400` | Geçersiz istek, kimlik bilgileri veya model doğrulaması |
+| `401` | Korumalı uç noktada token eksik, geçersiz veya süresi dolmuş |
 | `404` | Kullanıcı, kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
 | `500` | Beklenmeyen sunucu/veritabanı hatası |
 | `503` | Sağlık kontrolünde MongoDB bağlantısı etkin değil |

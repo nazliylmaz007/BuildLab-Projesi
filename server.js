@@ -5,8 +5,10 @@ const mongoose = require("mongoose");
 const cors = require("cors");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const auth = require("./middleware/auth");
 const Career = require("./models/Career");
 const Event = require("./models/Event");
+const Project = require("./models/Project");
 const User = require("./models/User");
 
 const app = express();
@@ -272,6 +274,183 @@ app.get("/api/events", async (req, res, next) => {
     res.status(200).json(events);
   } catch (error) {
     next(error);
+  }
+});
+
+app.get("/api/projects", async (req, res, next) => {
+  try {
+    const { type, tech } = req.query;
+    const filter = {};
+
+    if (type !== undefined) {
+      if (typeof type !== "string" || !["project", "lab"].includes(type)) {
+        return res.status(400).json({
+          message: "type parametresi 'project' veya 'lab' olmalıdır."
+        });
+      }
+      filter.type = type;
+    }
+
+    if (tech !== undefined) {
+      if (typeof tech !== "string" || !tech.trim()) {
+        return res.status(400).json({
+          message: "tech parametresi boş olmayan bir teknoloji adı olmalıdır."
+        });
+      }
+      filter.techStack = tech.trim();
+    }
+
+    const projects = await Project.find(filter)
+      .sort({ createdAt: -1 })
+      .populate("owner", "fullName username role")
+      .populate("collaborators", "fullName username role");
+
+    return res.status(200).json(projects);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/projects", auth, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const project = new Project({
+      title: body.title,
+      description: body.description,
+      type: body.type,
+      techStack: body.techStack,
+      repoUrl: body.repoUrl,
+      liveUrl: body.liveUrl,
+      lookingForTeam: body.lookingForTeam,
+      owner: req.userId
+    });
+
+    await project.save();
+    return res.status(201).json(project);
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.post("/api/projects/:id/join", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz proje ID formatı."
+      });
+    }
+
+    const project = await Project.findById(id);
+    if (!project) {
+      return res.status(404).json({
+        message: "Proje veya Lab bulunamadı."
+      });
+    }
+
+    const collaboratorIndex = project.collaborators.findIndex(
+      (collaboratorId) => collaboratorId.equals(req.userId)
+    );
+
+    if (collaboratorIndex !== -1) {
+      project.collaborators.splice(collaboratorIndex, 1);
+    } else {
+      if (project.owner.equals(req.userId)) {
+        return res.status(400).json({
+          message: "Proje sahibi kendi projesine ekip üyesi olarak katılamaz."
+        });
+      }
+      if (!project.lookingForTeam) {
+        return res.status(400).json({
+          message: "Bu proje şu anda ekip arkadaşı aramıyor."
+        });
+      }
+      project.collaborators.push(req.userId);
+    }
+
+    await project.save();
+    await project.populate([
+      { path: "owner", select: "fullName username role" },
+      { path: "collaborators", select: "fullName username role" }
+    ]);
+    return res.status(200).json(project);
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.post("/api/projects/:id/like", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz proje ID formatı."
+      });
+    }
+
+    const project = await Project.findById(id);
+    if (!project) {
+      return res.status(404).json({
+        message: "Proje veya Lab bulunamadı."
+      });
+    }
+
+    const likeIndex = project.likes.findIndex(
+      (userId) => userId.equals(req.userId)
+    );
+    if (likeIndex === -1) {
+      project.likes.push(req.userId);
+    } else {
+      project.likes.splice(likeIndex, 1);
+    }
+
+    await project.save();
+    return res.status(200).json(project);
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.post("/api/projects/:id/comments", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { text } = req.body || {};
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz proje ID formatı."
+      });
+    }
+    if (typeof text !== "string" || !text.trim()) {
+      return res.status(400).json({
+        message: "Yorum metni boş olmayan bir metin olmalıdır."
+      });
+    }
+
+    const project = await Project.findById(id);
+    if (!project) {
+      return res.status(404).json({
+        message: "Proje veya Lab bulunamadı."
+      });
+    }
+
+    project.comments.push({ user: req.userId, text: text.trim() });
+    await project.save();
+    await project.populate("comments.user", "fullName username role");
+    return res.status(201).json({ comments: project.comments });
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
   }
 });
 
