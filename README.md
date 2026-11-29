@@ -344,6 +344,53 @@ kullanıcılar `403` alır.
 
 Proje veya Lab'ı siler. Yalnızca sahibi silebilir; diğer kullanıcılar `403` alır.
 
+### Sosyal akış ve kod paylaşımı
+
+#### `GET /api/posts`
+
+Gönderileri en yeniden en eskiye sıralı döndürür. `author`, `fullName`,
+`username` ve `role`; `comments.user` ise `fullName` ve `username` alanlarıyla
+doldurulur. İsteğe bağlı `tag` parametresiyle etiket filtrelenebilir.
+
+```http
+GET /api/posts?tag=Java
+```
+
+#### `POST /api/posts` (Korumalı)
+
+`Authorization: Bearer <token>` başlığıyla teknik gönderi veya kod parçacığı
+paylaşır. `author` oturum açmış kullanıcıdan alınır.
+
+```json
+{
+  "content": "Java'da bu stream işlemini daha okunaklı yazmanın yolu nedir?",
+  "codeSnippet": "items.stream().filter(item -> item.isActive()).toList();",
+  "codeLanguage": "java",
+  "tags": ["Java", "Backend", "Help"]
+}
+```
+
+Başarılı oluşturma `201` ve oluşturulan gönderiyi döndürür.
+
+#### `POST /api/posts/:id/like` (Korumalı)
+
+Gönderiyi beğenir veya mevcut beğeniyi geri alır; güncel gönderi kaydını döndürür.
+
+#### `POST /api/posts/:id/comments` (Korumalı)
+
+Gönderiye yorum ekler ve güncel yorum listesini döndürür.
+
+```json
+{
+  "text": "Stream burada uygun; Java 16 ve üzeri sürümlerde toList() kullanılabilir."
+}
+```
+
+#### `DELETE /api/posts/:id` (Korumalı)
+
+Gönderiyi siler. Yalnızca gönderinin yazarı silebilir; diğer kullanıcılar `403`
+alır.
+
 ## Hata yanıtları
 
 Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `500` hatalarında ayrıca `error` alanı bulunabilir.
@@ -358,8 +405,8 @@ Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `50
 | --- | --- |
 | `400` | Geçersiz istek, kimlik bilgileri veya model doğrulaması |
 | `401` | Korumalı uç noktada token eksik, geçersiz veya süresi dolmuş |
-| `403` | Proje/Lab sahibi olmayan kullanıcının güncelleme veya silme isteği |
-| `404` | Kullanıcı, proje/Lab, kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
+| `403` | Proje/Lab sahibi olmayan kullanıcının veya gönderi yazarı olmayan kullanıcının yetkisiz isteği |
+| `404` | Kullanıcı, gönderi, proje/Lab, kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
 | `500` | Beklenmeyen sunucu/veritabanı hatası |
 | `503` | Sağlık kontrolünde MongoDB bağlantısı etkin değil |
 

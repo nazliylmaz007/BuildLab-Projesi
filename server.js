@@ -8,6 +8,7 @@ const jwt = require("jsonwebtoken");
 const auth = require("./middleware/auth");
 const Career = require("./models/Career");
 const Event = require("./models/Event");
+const Post = require("./models/Post");
 const Project = require("./models/Project");
 const User = require("./models/User");
 
@@ -432,6 +433,121 @@ app.get("/api/events", async (req, res, next) => {
   }
 });
 
+app.get("/api/posts", async (req, res, next) => {
+  try {
+    const { tag } = req.query;
+    const filter = {};
+
+    if (tag !== undefined) {
+      if (typeof tag !== "string" || !tag.trim()) {
+        return res.status(400).json({
+          message: "tag parametresi boş olmayan bir etiket olmalıdır."
+        });
+      }
+      filter.tags = tag.trim();
+    }
+
+    const posts = await Post.find(filter)
+      .sort({ createdAt: -1 })
+      .populate("author", "fullName username role")
+      .populate("comments.user", "fullName username");
+
+    return res.status(200).json(posts);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/posts", auth, async (req, res, next) => {
+  try {
+    const body = req.body || {};
+    const post = new Post({
+      author: req.userId,
+      content: body.content,
+      codeSnippet: body.codeSnippet,
+      codeLanguage: body.codeLanguage,
+      tags: body.tags
+    });
+
+    await post.save();
+    return res.status(201).json(post);
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.post("/api/posts/:id/like", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz gönderi ID formatı."
+      });
+    }
+
+    const post = await Post.findById(id);
+    if (!post) {
+      return res.status(404).json({
+        message: "Gönderi bulunamadı."
+      });
+    }
+
+    const likeIndex = post.likes.findIndex(
+      (userId) => userId.equals(req.userId)
+    );
+    if (likeIndex === -1) {
+      post.likes.push(req.userId);
+    } else {
+      post.likes.splice(likeIndex, 1);
+    }
+
+    await post.save();
+    return res.status(200).json(post);
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.post("/api/posts/:id/comments", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { text } = req.body || {};
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz gönderi ID formatı."
+      });
+    }
+    if (typeof text !== "string" || !text.trim()) {
+      return res.status(400).json({
+        message: "Yorum metni boş olmayan bir metin olmalıdır."
+      });
+    }
+
+    const post = await Post.findById(id);
+    if (!post) {
+      return res.status(404).json({
+        message: "Gönderi bulunamadı."
+      });
+    }
+
+    post.comments.push({ user: req.userId, text: text.trim() });
+    await post.save();
+    await post.populate("comments.user", "fullName username");
+    return res.status(201).json({ comments: post.comments });
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
 app.get("/api/projects", async (req, res, next) => {
   try {
     const { type, tech } = req.query;
@@ -690,6 +806,36 @@ app.delete("/api/projects/:id", auth, async (req, res, next) => {
     await project.deleteOne();
     return res.status(200).json({
       message: "Proje veya Lab silindi."
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.delete("/api/posts/:id", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz gönderi ID formatı."
+      });
+    }
+
+    const post = await Post.findById(id);
+    if (!post) {
+      return res.status(404).json({
+        message: "Gönderi bulunamadı."
+      });
+    }
+    if (post.author.toString() !== req.userId) {
+      return res.status(403).json({
+        message: "Bu gönderiyi silme yetkiniz yok."
+      });
+    }
+
+    await post.deleteOne();
+    return res.status(200).json({
+      message: "Gönderi silindi."
     });
   } catch (error) {
     return next(error);
