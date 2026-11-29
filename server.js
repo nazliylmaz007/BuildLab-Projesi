@@ -8,6 +8,7 @@ const jwt = require("jsonwebtoken");
 const auth = require("./middleware/auth");
 const Career = require("./models/Career");
 const Event = require("./models/Event");
+const Notification = require("./models/Notification");
 const Post = require("./models/Post");
 const Project = require("./models/Project");
 const User = require("./models/User");
@@ -22,6 +23,13 @@ function getPublicUser(user) {
   const publicUser = user.toObject();
   delete publicUser.password;
   return publicUser;
+}
+
+async function createNotification(notification) {
+  if (notification.recipient.toString() === notification.sender.toString()) {
+    return;
+  }
+  await Notification.create(notification);
 }
 
 app.post("/api/auth/register", async (req, res, next) => {
@@ -322,7 +330,44 @@ app.post("/api/users/:id/follow", auth, async (req, res, next) => {
       User.updateOne({ _id: targetUser._id }, targetUserUpdate)
     ]);
 
+    if (!alreadyFollowing) {
+      await createNotification({
+        recipient: targetUser._id,
+        sender: currentUser._id,
+        type: "follow",
+        message: "Yeni bir kullanıcı sizi takip etmeye başladı."
+      });
+    }
+
     return res.status(200).json({ following: !alreadyFollowing });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/notifications", auth, async (req, res, next) => {
+  try {
+    const notifications = await Notification.find({ recipient: req.userId })
+      .sort({ createdAt: -1 })
+      .populate("sender", "fullName username");
+
+    return res.status(200).json(notifications);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.patch("/api/notifications/read", auth, async (req, res, next) => {
+  try {
+    const result = await Notification.updateMany(
+      { recipient: req.userId, isRead: false },
+      { $set: { isRead: true } }
+    );
+
+    return res.status(200).json({
+      message: "Bildirimler okundu olarak işaretlendi.",
+      modifiedCount: result.modifiedCount
+    });
   } catch (error) {
     return next(error);
   }
@@ -340,7 +385,9 @@ app.get("/api/health", (req, res) => {
 
 app.get("/api/careers", async (req, res, next) => {
   try {
-    const careers = await Career.find().sort({ title: 1 });
+    const careers = await Career.find()
+      .select("-applicants")
+      .sort({ title: 1 });
     res.status(200).json(careers);
   } catch (error) {
     next(error);
@@ -357,7 +404,7 @@ app.get("/api/careers/:id/events", async (req, res, next) => {
       });
     }
 
-    const career = await Career.findById(id);
+    const career = await Career.findById(id).select("-applicants");
     if (!career) {
       return res.status(404).json({
         message: "Kariyer bulunamadı."
@@ -366,7 +413,7 @@ app.get("/api/careers/:id/events", async (req, res, next) => {
 
     const events = await Event.find({ careerId: career._id })
       .sort({ startDate: 1 })
-      .populate("careerId");
+      .populate("careerId", "-applicants");
 
     res.status(200).json(events);
   } catch (error) {
@@ -381,7 +428,7 @@ app.get("/api/careers/:idOrSlug", async (req, res, next) => {
       ? { $or: [{ _id: idOrSlug }, { slug: idOrSlug }] }
       : { slug: idOrSlug };
 
-    const career = await Career.findOne(query);
+    const career = await Career.findOne(query).select("-applicants");
     if (!career) {
       return res.status(404).json({
         message: "Kariyer bulunamadı."
@@ -390,7 +437,7 @@ app.get("/api/careers/:idOrSlug", async (req, res, next) => {
 
     const events = await Event.find({ careerId: career._id })
       .sort({ startDate: 1 })
-      .populate("careerId");
+      .populate("careerId", "-applicants");
 
     res.status(200).json({
       career,
@@ -398,6 +445,52 @@ app.get("/api/careers/:idOrSlug", async (req, res, next) => {
     });
   } catch (error) {
     next(error);
+  }
+});
+
+app.post("/api/careers/:id/apply", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const { note } = req.body || {};
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz kariyer ID formatı."
+      });
+    }
+    if (note !== undefined && typeof note !== "string") {
+      return res.status(400).json({
+        message: "Başvuru notu metin olmalıdır."
+      });
+    }
+
+    const career = await Career.findById(id);
+    if (!career) {
+      return res.status(404).json({
+        message: "Kariyer bulunamadı."
+      });
+    }
+    if (career.applicants.some((application) => application.user.equals(req.userId))) {
+      return res.status(400).json({
+        message: "Bu kariyere daha önce başvurdunuz."
+      });
+    }
+
+    career.applicants.push({
+      user: req.userId,
+      note: note === undefined ? "" : note.trim()
+    });
+    await career.save();
+
+    const application = career.applicants[career.applicants.length - 1];
+    return res.status(201).json({
+      message: "Kariyer başvurusu oluşturuldu.",
+      application
+    });
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
   }
 });
 
@@ -425,11 +518,47 @@ app.get("/api/events", async (req, res, next) => {
 
     const events = await Event.find(filter)
       .sort({ startDate: 1 })
-      .populate("careerId");
+      .populate("careerId", "-applicants");
 
     res.status(200).json(events);
   } catch (error) {
     next(error);
+  }
+});
+
+app.post("/api/events/:id/register", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz etkinlik ID formatı."
+      });
+    }
+
+    const event = await Event.findById(id);
+    if (!event) {
+      return res.status(404).json({
+        message: "Etkinlik bulunamadı."
+      });
+    }
+
+    const participantIndex = event.participants.findIndex(
+      (participantId) => participantId.equals(req.userId)
+    );
+    if (participantIndex === -1) {
+      event.participants.push(req.userId);
+    } else {
+      event.participants.splice(participantIndex, 1);
+    }
+
+    await event.save();
+    await event.populate("participants", "fullName username");
+    return res.status(200).json(event);
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
   }
 });
 
@@ -498,13 +627,23 @@ app.post("/api/posts/:id/like", auth, async (req, res, next) => {
     const likeIndex = post.likes.findIndex(
       (userId) => userId.equals(req.userId)
     );
-    if (likeIndex === -1) {
+    const liked = likeIndex === -1;
+    if (liked) {
       post.likes.push(req.userId);
     } else {
       post.likes.splice(likeIndex, 1);
     }
 
     await post.save();
+    if (liked) {
+      await createNotification({
+        recipient: post.author,
+        sender: req.userId,
+        type: "post_like",
+        message: "Yeni bir kullanıcı gönderinizi beğendi.",
+        relatedId: post._id
+      });
+    }
     return res.status(200).json(post);
   } catch (error) {
     if (error.name === "ValidationError" || error.name === "CastError") {
@@ -538,6 +677,13 @@ app.post("/api/posts/:id/comments", auth, async (req, res, next) => {
 
     post.comments.push({ user: req.userId, text: text.trim() });
     await post.save();
+    await createNotification({
+      recipient: post.author,
+      sender: req.userId,
+      type: "post_comment",
+      message: "Gönderinize yeni bir yorum yapıldı.",
+      relatedId: post._id
+    });
     await post.populate("comments.user", "fullName username");
     return res.status(201).json({ comments: post.comments });
   } catch (error) {
@@ -625,6 +771,7 @@ app.post("/api/projects/:id/join", auth, async (req, res, next) => {
     const collaboratorIndex = project.collaborators.findIndex(
       (collaboratorId) => collaboratorId.equals(req.userId)
     );
+    let joined = false;
 
     if (collaboratorIndex !== -1) {
       project.collaborators.splice(collaboratorIndex, 1);
@@ -640,9 +787,19 @@ app.post("/api/projects/:id/join", auth, async (req, res, next) => {
         });
       }
       project.collaborators.push(req.userId);
+      joined = true;
     }
 
     await project.save();
+    if (joined) {
+      await createNotification({
+        recipient: project.owner,
+        sender: req.userId,
+        type: "project_join",
+        message: "Yeni bir kullanıcı projenize veya Lab'ınıza katıldı.",
+        relatedId: project._id
+      });
+    }
     await project.populate([
       { path: "owner", select: "fullName username role" },
       { path: "collaborators", select: "fullName username role" }
@@ -675,13 +832,23 @@ app.post("/api/projects/:id/like", auth, async (req, res, next) => {
     const likeIndex = project.likes.findIndex(
       (userId) => userId.equals(req.userId)
     );
-    if (likeIndex === -1) {
+    const liked = likeIndex === -1;
+    if (liked) {
       project.likes.push(req.userId);
     } else {
       project.likes.splice(likeIndex, 1);
     }
 
     await project.save();
+    if (liked) {
+      await createNotification({
+        recipient: project.owner,
+        sender: req.userId,
+        type: "project_like",
+        message: "Yeni bir kullanıcı projenizi veya Lab'ınızı beğendi.",
+        relatedId: project._id
+      });
+    }
     return res.status(200).json(project);
   } catch (error) {
     if (error.name === "ValidationError" || error.name === "CastError") {
@@ -715,6 +882,13 @@ app.post("/api/projects/:id/comments", auth, async (req, res, next) => {
 
     project.comments.push({ user: req.userId, text: text.trim() });
     await project.save();
+    await createNotification({
+      recipient: project.owner,
+      sender: req.userId,
+      type: "project_comment",
+      message: "Projenize veya Lab'ınıza yeni bir yorum yapıldı.",
+      relatedId: project._id
+    });
     await project.populate("comments.user", "fullName username role");
     return res.status(201).json({ comments: project.comments });
   } catch (error) {

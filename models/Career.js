@@ -30,7 +30,21 @@ const careerSchema = new mongoose.Schema(
     icon: {
       type: String,
       trim: true
-    }
+    },
+    applicants: [{
+      user: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User"
+      },
+      note: {
+        type: String,
+        default: ""
+      },
+      appliedAt: {
+        type: Date,
+        default: Date.now
+      }
+    }]
   },
   { timestamps: true }
 );

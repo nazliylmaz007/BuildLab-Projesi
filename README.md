@@ -159,6 +159,19 @@ Belirtilen kariyerin etkinliklerini başlangıç tarihine göre sıralı döndü
 ]
 ```
 
+### `POST /api/careers/:id/apply` (Korumalı)
+
+`Authorization: Bearer <token>` başlığıyla kariyer fırsatına başvurur. `note`
+isteğe bağlıdır. Aynı kullanıcı aynı kariyere ikinci kez başvurursa `400` döner.
+
+```json
+{
+  "note": "Backend ve Node.js projelerinde deneyimim var."
+}
+```
+
+Başarılı başvuru `201` ve oluşturulan başvuru bilgisini döndürür.
+
 ### `GET /api/events`
 
 Tüm etkinlikleri başlangıç tarihine göre eskiden yeniye sıralı döndürür. Etkinliklerdeki `careerId` ilişkili kariyer nesnesiyle doldurulur.
@@ -192,6 +205,12 @@ Kariyere göre filtrelemek için geçerli kariyer ObjectId'si sağlayın:
 ```http
 GET /api/events?careerId=674abc1234567890abcdef01
 ```
+
+### `POST /api/events/:id/register` (Korumalı)
+
+`Authorization: Bearer <token>` ile etkinliğe kayıt olur; tekrar çağrıldığında
+kaydını iptal eder. Güncel etkinliği ve `fullName`, `username` ile doldurulmuş
+`participants` listesini döndürür.
 
 ### `POST /api/auth/register`
 
@@ -391,6 +410,22 @@ Gönderiye yorum ekler ve güncel yorum listesini döndürür.
 Gönderiyi siler. Yalnızca gönderinin yazarı silebilir; diğer kullanıcılar `403`
 alır.
 
+### Bildirimler
+
+Bildirim uç noktalarında `Authorization: Bearer <token>` başlığını kullanın.
+Takip, proje/Lab katılımı, beğeni ve yorum eylemleri içerik sahibi eylemi yapan
+kullanıcıdan farklı olduğunda otomatik bildirim oluşturur.
+
+#### `GET /api/notifications` (Korumalı)
+
+Giriş yapmış kullanıcıya ait bildirimleri en yeniden en eskiye sıralı döndürür.
+Her bildirimin `sender` alanı `fullName` ve `username` ile doldurulur.
+
+#### `PATCH /api/notifications/read` (Korumalı)
+
+Giriş yapmış kullanıcının okunmamış tüm bildirimlerini okundu olarak işaretler.
+Yanıtta güncellenen bildirim sayısı bulunur.
+
 ## Hata yanıtları
 
 Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `500` hatalarında ayrıca `error` alanı bulunabilir.
@@ -406,7 +441,7 @@ Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `50
 | `400` | Geçersiz istek, kimlik bilgileri veya model doğrulaması |
 | `401` | Korumalı uç noktada token eksik, geçersiz veya süresi dolmuş |
 | `403` | Proje/Lab sahibi olmayan kullanıcının veya gönderi yazarı olmayan kullanıcının yetkisiz isteği |
-| `404` | Kullanıcı, gönderi, proje/Lab, kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
+| `404` | Kullanıcı, gönderi, proje/Lab, etkinlik, kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
 | `500` | Beklenmeyen sunucu/veritabanı hatası |
 | `503` | Sağlık kontrolünde MongoDB bağlantısı etkin değil |
 

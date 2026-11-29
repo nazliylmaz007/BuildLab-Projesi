@@ -34,6 +34,10 @@ const eventSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    participants: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User"
+    }],
     isOnline: {
       type: Boolean,
       default: false
