@@ -1,0 +1,213 @@
+# Kodetrix Kariyer İçeriği ve Kod Etkinliği API
+
+Node.js, Express ve Mongoose ile hazırlanmış; kariyer alanlarını ve bu alanlara bağlı kod etkinliklerini sunan REST API.
+
+## Gereksinimler
+
+- Node.js ve npm
+- MongoDB Atlas kümesi
+- Atlas **Database Access** bölümünde tanımlı bir veritabanı kullanıcısı
+- Atlas **Network Access** bölümünde izin verilmiş istemci IP adresi
+
+## Yerel kurulum
+
+Proje klasöründe bağımlılıkları yükleyin:
+
+```powershell
+npm install
+```
+
+`.env.example` dosyasını `.env` olarak kopyalayın:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+`.env` dosyasını açıp Atlas bağlantı adresini girin:
+
+```env
+PORT=5000
+MONGODB_URI=mongodb+srv://<kullanici>:<sifre>@<cluster>.mongodb.net/kodetrix
+```
+
+Kullanıcı adı, parola ve küme adresi değerlerini Atlas bilgilerinizle değiştirin. Parolada `@`, `#`, `/` gibi özel karakterler varsa URI içinde URL-encode edin. `.env` dosyasını paylaşmayın veya sürüm kontrolüne eklemeyin.
+
+## Örnek verileri yükleme
+
+```powershell
+npm run seed
+```
+
+Seed işlemi mevcut `events` ve `careers` koleksiyonlarındaki **tüm kayıtları siler**, ardından 3 kariyer alanı ve bu alanlara bağlı toplam 6 etkinlik ekler. Yalnızca örnek/veri tabanı için ayrılmış bir Atlas veritabanında çalıştırın; mevcut gerçek veriler silinir. İşlem tamamlanınca MongoDB bağlantısı kapatılır.
+
+## Sunucuyu başlatma
+
+```powershell
+npm start
+```
+
+Geliştirme sırasında dosya değişiklikleriyle otomatik yeniden başlatmak için:
+
+```powershell
+npm run dev
+```
+
+Sunucu varsayılan olarak `http://localhost:5000` adresinde çalışır. `PORT` değişkeniyle port değiştirilebilir. API yanıtları JSON biçimindedir ve CORS etkinleştirilmiştir.
+
+## API
+
+Tüm uç noktalar `http://localhost:5000` temel adresini kullanır. `{id}` MongoDB ObjectId, `{slug}` ise kariyer slug değeridir. Tarihler ISO 8601 biçiminde UTC olarak döndürülür. Örnek yanıtlar temsili kimlik ve tarihler kullanır.
+
+### `GET /api/health`
+
+Sunucu ve MongoDB bağlantı durumunu döndürür. Veritabanı bağlıysa `200`, bağlı değilse `503` yanıtı verir.
+
+```json
+{
+  "status": "healthy",
+  "database": "connected",
+  "timestamp": "2026-11-29T15:00:00.000Z"
+}
+```
+
+### `GET /api/careers`
+
+Tüm kariyer alanlarını başlığa göre sıralı döndürür.
+
+```json
+[
+  {
+    "_id": "674abc1234567890abcdef01",
+    "title": "Backend Geliştirici",
+    "slug": "backend-gelistirici",
+    "description": "Olceklenebilir API'ler, veritabani katmanlari ve guvenli sunucu uygulamalari gelistirir.",
+    "skills": ["Node.js", "Express", "MongoDB", "REST API", "Redis", "Docker"],
+    "roadmap": [
+      "JavaScript ve Node.js temelleri",
+      "Express ile web sunucusu",
+      "REST ve veri modelleme",
+      "Kimlik dogrulama ve yetkilendirme",
+      "Test, Docker ve production yayini"
+    ],
+    "icon": "server",
+    "createdAt": "2026-11-29T15:00:00.000Z",
+    "updatedAt": "2026-11-29T15:00:00.000Z"
+  }
+]
+```
+
+### `GET /api/careers/:idOrSlug`
+
+ObjectId veya slug ile tek kariyer alanını ve ona bağlı etkinlikleri döndürür. Etkinlikler başlangıç tarihine göre sıralıdır; her etkinliğin `careerId` alanı kariyer nesnesiyle doldurulur.
+
+Örnek: `/api/careers/backend-gelistirici`
+
+```json
+{
+  "career": {
+    "_id": "674abc1234567890abcdef01",
+    "title": "Backend Geliştirici",
+    "slug": "backend-gelistirici",
+    "description": "Olceklenebilir API'ler, veritabani katmanlari ve guvenli sunucu uygulamalari gelistirir.",
+    "skills": ["Node.js", "Express", "MongoDB", "REST API", "Redis", "Docker"],
+    "roadmap": ["JavaScript ve Node.js temelleri", "Express ile web sunucusu"],
+    "icon": "server"
+  },
+  "events": [
+    {
+      "_id": "674abc1234567890abcdef11",
+      "careerId": {
+        "_id": "674abc1234567890abcdef01",
+        "title": "Backend Geliştirici",
+        "slug": "backend-gelistirici"
+      },
+      "title": "Node.js REST API Labı",
+      "description": "Express, Mongoose ve MongoDB Atlas kullanarak CRUD, paginasyon ve hata yonetimi iceren bir API labı.",
+      "eventType": "Lab",
+      "startDate": "2026-12-05T15:30:00.000Z",
+      "endDate": "2026-12-05T18:30:00.000Z",
+      "registrationUrl": "https://kodetrix.example/events/nodejs-rest-api-lab",
+      "isOnline": true
+    }
+  ]
+}
+```
+
+### `GET /api/careers/:id/events`
+
+Belirtilen kariyerin etkinliklerini başlangıç tarihine göre sıralı döndürür. `:id` geçerli bir MongoDB ObjectId olmalıdır. Her etkinlikte `careerId`, ilişkili kariyer nesnesi olarak döner.
+
+Örnek: `/api/careers/674abc1234567890abcdef01/events`
+
+```json
+[
+  {
+    "_id": "674abc1234567890abcdef11",
+    "careerId": {
+      "_id": "674abc1234567890abcdef01",
+      "title": "Backend Geliştirici",
+      "slug": "backend-gelistirici"
+    },
+    "title": "Node.js REST API Labı",
+    "description": "Express, Mongoose ve MongoDB Atlas kullanarak CRUD, paginasyon ve hata yonetimi iceren bir API labı.",
+    "eventType": "Lab",
+    "startDate": "2026-12-05T15:30:00.000Z",
+    "endDate": "2026-12-05T18:30:00.000Z",
+    "registrationUrl": "https://kodetrix.example/events/nodejs-rest-api-lab",
+    "isOnline": true
+  }
+]
+```
+
+### `GET /api/events`
+
+Tüm etkinlikleri başlangıç tarihine göre eskiden yeniye sıralı döndürür. Etkinliklerdeki `careerId` ilişkili kariyer nesnesiyle doldurulur.
+
+```http
+GET /api/events
+```
+
+```json
+[
+  {
+    "_id": "674abc1234567890abcdef11",
+    "careerId": {
+      "_id": "674abc1234567890abcdef01",
+      "title": "Backend Geliştirici",
+      "slug": "backend-gelistirici"
+    },
+    "title": "Node.js REST API Labı",
+    "description": "Express, Mongoose ve MongoDB Atlas kullanarak CRUD, paginasyon ve hata yonetimi iceren bir API labı.",
+    "eventType": "Lab",
+    "startDate": "2026-12-05T15:30:00.000Z",
+    "endDate": "2026-12-05T18:30:00.000Z",
+    "registrationUrl": "https://kodetrix.example/events/nodejs-rest-api-lab",
+    "isOnline": true
+  }
+]
+```
+
+Kariyere göre filtrelemek için geçerli kariyer ObjectId'si sağlayın:
+
+```http
+GET /api/events?careerId=674abc1234567890abcdef01
+```
+
+## Hata yanıtları
+
+Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `500` hatalarında ayrıca `error` alanı bulunabilir.
+
+```json
+{
+  "message": "Kariyer bulunamadı."
+}
+```
+
+| HTTP durumu | Anlamı |
+| --- | --- |
+| `400` | Geçersiz MongoDB ObjectId veya `careerId` biçimi |
+| `404` | Kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
+| `500` | Beklenmeyen sunucu/veritabanı hatası |
+| `503` | Sağlık kontrolünde MongoDB bağlantısı etkin değil |
+
+Seed ile eklenen `kodetrix.example` kayıt adresleri örnek değerlerdir; gerçek etkinlik kayıt adresleriyle değiştirilmelidir.
