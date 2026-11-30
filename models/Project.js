@@ -28,6 +28,10 @@ const projectSchema = new mongoose.Schema(
       type: String,
       trim: true
     },
+    coverImageUrl: {
+      type: String,
+      default: ""
+    },
     owner: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

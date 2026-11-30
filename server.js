@@ -20,34 +20,51 @@ const User = require("./models/User");
 const app = express();
 const PORT = process.env.PORT || 5000;
 const TASK_STATUSES = ["todo", "in_progress", "done"];
+const notificationPreferenceByType = {
+  follow: "follows",
+  project_like: "likes",
+  post_like: "likes",
+  project_comment: "comments",
+  post_comment: "comments",
+  project_join: "labInvites"
+};
 const uploadsDirectory = path.join(__dirname, "uploads");
 const avatarsDirectory = path.join(uploadsDirectory, "avatars");
+const postsDirectory = path.join(uploadsDirectory, "posts");
+const projectsDirectory = path.join(uploadsDirectory, "projects");
 
 fs.mkdirSync(avatarsDirectory, { recursive: true });
+fs.mkdirSync(postsDirectory, { recursive: true });
+fs.mkdirSync(projectsDirectory, { recursive: true });
 
 const avatarExtensions = {
   "image/jpeg": ".jpg",
   "image/png": ".png",
   "image/webp": ".webp"
 };
-const avatarUpload = multer({
-  storage: multer.diskStorage({
-    destination: avatarsDirectory,
-    filename: (req, file, callback) => {
-      const filename = `${Date.now()}-${crypto.randomBytes(16).toString("hex")}${avatarExtensions[file.mimetype]}`;
-      callback(null, filename);
+function createImageUpload(destination) {
+  return multer({
+    storage: multer.diskStorage({
+      destination,
+      filename: (req, file, callback) => {
+        const filename = `${Date.now()}-${crypto.randomBytes(16).toString("hex")}${avatarExtensions[file.mimetype]}`;
+        callback(null, filename);
+      }
+    }),
+    limits: {
+      fileSize: 5 * 1024 * 1024
+    },
+    fileFilter: (req, file, callback) => {
+      if (!Object.prototype.hasOwnProperty.call(avatarExtensions, file.mimetype)) {
+        return callback(null, false);
+      }
+      return callback(null, true);
     }
-  }),
-  limits: {
-    fileSize: 5 * 1024 * 1024
-  },
-  fileFilter: (req, file, callback) => {
-    if (!Object.prototype.hasOwnProperty.call(avatarExtensions, file.mimetype)) {
-      return callback(null, false);
-    }
-    return callback(null, true);
-  }
-});
+  });
+}
+const avatarUpload = createImageUpload(avatarsDirectory);
+const postImageUpload = createImageUpload(postsDirectory);
+const projectCoverUpload = createImageUpload(projectsDirectory);
 
 app.use(cors());
 app.use(express.json());
@@ -59,6 +76,17 @@ function getPublicUser(user) {
   return publicUser;
 }
 
+function getSettings(user) {
+  return {
+    theme: user.theme,
+    colorBlindMode: user.colorBlindMode,
+    fontSize: user.fontSize,
+    highContrast: user.highContrast,
+    isPrivateAccount: user.isPrivateAccount,
+    notificationPreferences: user.notificationPreferences
+  };
+}
+
 function isProjectMember(project, userId) {
   return project.owner.equals(userId) ||
     project.collaborators.some((collaboratorId) => collaboratorId.equals(userId));
@@ -68,6 +96,18 @@ async function createNotification(notification) {
   if (notification.recipient.toString() === notification.sender.toString()) {
     return;
   }
+
+  const preferenceKey = notificationPreferenceByType[notification.type];
+  const recipient = await User.findById(notification.recipient)
+    .select("notificationPreferences");
+  if (
+    recipient &&
+    recipient.notificationPreferences &&
+    recipient.notificationPreferences[preferenceKey] === false
+  ) {
+    return;
+  }
+
   await Notification.create(notification);
 }
 
@@ -216,6 +256,232 @@ app.patch("/api/auth/accessibility/:id", async (req, res, next) => {
       return res.status(400).json({ message: error.message });
     }
 
+    return next(error);
+  }
+});
+
+app.get("/api/settings", auth, async (req, res, next) => {
+  try {
+    const user = await User.findById(req.userId).select(
+      "theme colorBlindMode fontSize highContrast isPrivateAccount notificationPreferences"
+    );
+    if (!user) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+
+    return res.status(200).json(getSettings(user));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.patch("/api/settings/appearance", auth, async (req, res, next) => {
+  try {
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+      ? req.body
+      : {};
+    const updates = {};
+    const allowedValues = {
+      theme: ["light", "dark", "system"],
+      colorBlindMode: ["none", "protanopia", "deuteranopia", "tritanopia"],
+      fontSize: ["normal", "large", "xlarge"]
+    };
+
+    for (const field of Object.keys(allowedValues)) {
+      if (Object.prototype.hasOwnProperty.call(body, field)) {
+        if (
+          typeof body[field] !== "string" ||
+          !allowedValues[field].includes(body[field])
+        ) {
+          return res.status(400).json({
+            message: `Geçersiz ${field} ayarı.`
+          });
+        }
+        updates[field] = body[field];
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, "highContrast")) {
+      if (typeof body.highContrast !== "boolean") {
+        return res.status(400).json({
+          message: "highContrast değeri boolean olmalıdır."
+        });
+      }
+      updates.highContrast = body.highContrast;
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({
+        message: "Güncellenecek görünüm ayarı sağlanmalıdır."
+      });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.userId,
+      { $set: updates },
+      { new: true, runValidators: true }
+    ).select(
+      "theme colorBlindMode fontSize highContrast isPrivateAccount notificationPreferences"
+    );
+    if (!user) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+
+    return res.status(200).json(getSettings(user));
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.patch("/api/settings/preferences", auth, async (req, res, next) => {
+  try {
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+      ? req.body
+      : {};
+    const updates = {};
+
+    if (Object.prototype.hasOwnProperty.call(body, "isPrivateAccount")) {
+      if (typeof body.isPrivateAccount !== "boolean") {
+        return res.status(400).json({
+          message: "isPrivateAccount değeri boolean olmalıdır."
+        });
+      }
+      updates.isPrivateAccount = body.isPrivateAccount;
+    }
+
+    if (Object.prototype.hasOwnProperty.call(body, "notificationPreferences")) {
+      const preferences = body.notificationPreferences;
+      const preferenceKeys = ["likes", "comments", "follows", "labInvites"];
+      if (
+        !preferences ||
+        typeof preferences !== "object" ||
+        Array.isArray(preferences)
+      ) {
+        return res.status(400).json({
+          message: "notificationPreferences bir nesne olmalıdır."
+        });
+      }
+
+      const unknownKeys = Object.keys(preferences).filter(
+        (key) => !preferenceKeys.includes(key)
+      );
+      if (unknownKeys.length > 0) {
+        return res.status(400).json({
+          message: "Bilinmeyen bildirim tercihi gönderildi."
+        });
+      }
+
+      for (const key of preferenceKeys) {
+        if (Object.prototype.hasOwnProperty.call(preferences, key)) {
+          if (typeof preferences[key] !== "boolean") {
+            return res.status(400).json({
+              message: `notificationPreferences.${key} değeri boolean olmalıdır.`
+            });
+          }
+          updates[`notificationPreferences.${key}`] = preferences[key];
+        }
+      }
+    }
+
+    if (Object.keys(updates).length === 0) {
+      return res.status(400).json({
+        message: "Güncellenecek gizlilik veya bildirim tercihi sağlanmalıdır."
+      });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.userId,
+      { $set: updates },
+      { new: true, runValidators: true }
+    ).select(
+      "theme colorBlindMode fontSize highContrast isPrivateAccount notificationPreferences"
+    );
+    if (!user) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+
+    return res.status(200).json(getSettings(user));
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.put("/api/settings/password", auth, async (req, res, next) => {
+  try {
+    const { currentPassword, newPassword } = req.body || {};
+    if (
+      typeof currentPassword !== "string" ||
+      typeof newPassword !== "string" ||
+      newPassword.length < 6
+    ) {
+      return res.status(400).json({
+        message: "Mevcut şifre ve en az 6 karakterli yeni şifre gereklidir."
+      });
+    }
+
+    const user = await User.findById(req.userId);
+    if (!user) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+    if (!(await bcrypt.compare(currentPassword, user.password))) {
+      return res.status(400).json({
+        message: "Mevcut şifre hatalı."
+      });
+    }
+
+    user.password = await bcrypt.hash(newPassword, 10);
+    await user.save();
+    return res.status(200).json({
+      message: "Şifre başarıyla güncellendi."
+    });
+  } catch (error) {
+    if (error.name === "ValidationError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.delete("/api/settings/account", auth, async (req, res, next) => {
+  try {
+    const { password } = req.body || {};
+    if (typeof password !== "string") {
+      return res.status(400).json({
+        message: "Hesabı silmek için şifre onayı gereklidir."
+      });
+    }
+
+    const user = await User.findById(req.userId);
+    if (!user) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+    if (!(await bcrypt.compare(password, user.password))) {
+      return res.status(400).json({
+        message: "Şifre hatalı."
+      });
+    }
+
+    await user.deleteOne();
+    return res.status(200).json({
+      message: "Hesabınız kalıcı olarak silindi."
+    });
+  } catch (error) {
     return next(error);
   }
 });
@@ -676,6 +942,57 @@ app.post("/api/posts", auth, async (req, res, next) => {
   }
 });
 
+app.post(
+  "/api/posts/:id/image",
+  auth,
+  async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.isValidObjectId(id)) {
+        return res.status(400).json({
+          message: "Geçersiz gönderi ID formatı."
+        });
+      }
+
+      const post = await Post.findById(id);
+      if (!post) {
+        return res.status(404).json({
+          message: "Gönderi bulunamadı."
+        });
+      }
+      if (!post.author.equals(req.userId)) {
+        return res.status(403).json({
+          message: "Yalnızca gönderi sahibi görsel ekleyebilir."
+        });
+      }
+
+      req.post = post;
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  },
+  postImageUpload.single("image"),
+  async (req, res, next) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({
+          message: "JPEG, PNG veya WebP formatında bir görsel gereklidir."
+        });
+      }
+
+      req.post.imageUrl = `/uploads/posts/${req.file.filename}`;
+      await req.post.save();
+      return res.status(200).json({ post: req.post });
+    } catch (error) {
+      if (error.name === "ValidationError" || error.name === "CastError") {
+        return res.status(400).json({ message: error.message });
+      }
+      return next(error);
+    }
+  }
+);
+
 app.post("/api/posts/:id/like", auth, async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -819,6 +1136,57 @@ app.post("/api/projects", auth, async (req, res, next) => {
     return next(error);
   }
 });
+
+app.post(
+  "/api/projects/:id/cover",
+  auth,
+  async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.isValidObjectId(id)) {
+        return res.status(400).json({
+          message: "Geçersiz proje ID formatı."
+        });
+      }
+
+      const project = await Project.findById(id);
+      if (!project) {
+        return res.status(404).json({
+          message: "Proje veya Lab bulunamadı."
+        });
+      }
+      if (!project.owner.equals(req.userId)) {
+        return res.status(403).json({
+          message: "Yalnızca proje sahibi kapak görseli yükleyebilir."
+        });
+      }
+
+      req.project = project;
+      return next();
+    } catch (error) {
+      return next(error);
+    }
+  },
+  projectCoverUpload.single("cover"),
+  async (req, res, next) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({
+          message: "JPEG, PNG veya WebP formatında bir kapak görseli gereklidir."
+        });
+      }
+
+      req.project.coverImageUrl = `/uploads/projects/${req.file.filename}`;
+      await req.project.save();
+      return res.status(200).json({ project: req.project });
+    } catch (error) {
+      if (error.name === "ValidationError" || error.name === "CastError") {
+        return res.status(400).json({ message: error.message });
+      }
+      return next(error);
+    }
+  }
+);
 
 app.post("/api/projects/:id/join", auth, async (req, res, next) => {
   try {

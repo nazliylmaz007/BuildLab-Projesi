@@ -249,6 +249,68 @@ Kullanıcının renk körlüğü erişilebilirlik tercihini günceller. `:id` bi
 }
 ```
 
+### Kullanıcı ayarları
+
+Aşağıdaki ayar rotaları için `Authorization: Bearer <token>` başlığını gönderin.
+
+#### `GET /api/settings` (Korumalı)
+
+Tema, erişilebilirlik, gizlilik ve bildirim tercihlerini döndürür.
+
+#### `PATCH /api/settings/appearance` (Korumalı)
+
+`theme` (`light`, `dark`, `system`), `colorBlindMode`, `fontSize`
+(`normal`, `large`, `xlarge`) ve `highContrast` alanlarından istenenleri
+günceller.
+
+```json
+{
+  "theme": "system",
+  "colorBlindMode": "deuteranopia",
+  "fontSize": "large",
+  "highContrast": true
+}
+```
+
+#### `PATCH /api/settings/preferences` (Korumalı)
+
+`isPrivateAccount` ve/veya `notificationPreferences` alanlarının bir kısmını
+günceller. Bildirim tercihleri `likes`, `comments`, `follows` ve `labInvites`
+boolean alanlarını destekler; gönderilmeyen değerler korunur. Kapalı tercihler
+ilgili beğeni, yorum, takip veya Lab katılımı bildirimlerinin oluşturulmasını
+engeller.
+
+```json
+{
+  "isPrivateAccount": true,
+  "notificationPreferences": {
+    "likes": false,
+    "comments": true
+  }
+}
+```
+
+#### `PUT /api/settings/password` (Korumalı)
+
+Mevcut şifreyi doğrular ve en az 6 karakterli yeni şifreyi kaydeder.
+
+```json
+{
+  "currentPassword": "eskiSifre123",
+  "newPassword": "yeniSifre456"
+}
+```
+
+#### `DELETE /api/settings/account` (Korumalı)
+
+Hesabı kalıcı olarak silmek için mevcut şifreyi onay olarak gönderin.
+
+```json
+{
+  "password": "mevcutSifre123"
+}
+```
+
 ### Kullanıcı profilleri ve takip
 
 #### `GET /api/users`
@@ -342,6 +404,19 @@ Giriş yapmış kullanıcı adına yeni proje veya Lab oluşturur. `type` ve
 ```
 
 Başarılı oluşturma `201` ve oluşturulan kaydı döndürür.
+
+#### `POST /api/projects/:id/cover` (Korumalı)
+
+Yalnızca proje/Lab sahibi kapak görseli yükleyebilir. `multipart/form-data`
+isteğinde dosya alanı `cover` olmalıdır. JPEG, PNG ve WebP biçimleri, en fazla
+5 MB boyutla kabul edilir. Görsel `/uploads/projects/` altında saklanır ve
+`coverImageUrl` proje alanı güncellenir.
+
+```bash
+curl -X POST http://localhost:5000/api/projects/PROJECT_ID/cover \
+  -H "Authorization: Bearer <token>" \
+  -F "cover=@./kapak.webp"
+```
 
 #### `POST /api/projects/:id/join` (Korumalı)
 
@@ -449,6 +524,19 @@ paylaşır. `author` oturum açmış kullanıcıdan alınır.
 ```
 
 Başarılı oluşturma `201` ve oluşturulan gönderiyi döndürür.
+
+#### `POST /api/posts/:id/image` (Korumalı)
+
+Yalnızca gönderi sahibi gönderiye görsel ekleyebilir. `multipart/form-data`
+isteğinde dosya alanı `image` olmalıdır. JPEG, PNG ve WebP biçimleri, en fazla
+5 MB boyutla kabul edilir. Görsel `/uploads/posts/` altında saklanır ve
+`imageUrl` gönderi alanı güncellenir.
+
+```bash
+curl -X POST http://localhost:5000/api/posts/POST_ID/image \
+  -H "Authorization: Bearer <token>" \
+  -F "image=@./ekran-goruntusu.png"
+```
 
 #### `POST /api/posts/:id/like` (Korumalı)
 

@@ -21,6 +21,10 @@ const postSchema = new mongoose.Schema(
       trim: true,
       default: ""
     },
+    imageUrl: {
+      type: String,
+      default: ""
+    },
     tags: {
       type: [String],
       default: []

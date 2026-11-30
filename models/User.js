@@ -67,6 +67,42 @@ const userSchema = new mongoose.Schema(
       type: String,
       enum: ["none", "protanopia", "deuteranopia", "tritanopia"],
       default: "none"
+    },
+    theme: {
+      type: String,
+      enum: ["light", "dark", "system"],
+      default: "dark"
+    },
+    fontSize: {
+      type: String,
+      enum: ["normal", "large", "xlarge"],
+      default: "normal"
+    },
+    highContrast: {
+      type: Boolean,
+      default: false
+    },
+    isPrivateAccount: {
+      type: Boolean,
+      default: false
+    },
+    notificationPreferences: {
+      likes: {
+        type: Boolean,
+        default: true
+      },
+      comments: {
+        type: Boolean,
+        default: true
+      },
+      follows: {
+        type: Boolean,
+        default: true
+      },
+      labInvites: {
+        type: Boolean,
+        default: true
+      }
     }
   },
   { timestamps: true }
