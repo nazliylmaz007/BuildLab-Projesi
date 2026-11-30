@@ -32,6 +32,42 @@ const projectSchema = new mongoose.Schema(
       type: String,
       default: ""
     },
+    topic: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    difficulty: {
+      type: String,
+      enum: ["beginner", "intermediate", "advanced"],
+      default: "beginner"
+    },
+    introContent: {
+      type: String,
+      default: ""
+    },
+    challenges: [{
+      title: {
+        type: String,
+        required: true
+      },
+      instruction: {
+        type: String,
+        required: true
+      },
+      starterCode: {
+        type: String,
+        default: ""
+      },
+      expectedOutput: {
+        type: String,
+        default: ""
+      },
+      rewardPoints: {
+        type: Number,
+        default: 20
+      }
+    }],
     owner: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",

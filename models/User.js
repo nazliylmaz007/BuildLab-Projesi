@@ -103,7 +103,14 @@ const userSchema = new mongoose.Schema(
         type: Boolean,
         default: true
       }
-    }
+    },
+    points: {
+      type: Number,
+      default: 0
+    },
+    completedChallenges: [{
+      type: mongoose.Schema.Types.ObjectId
+    }]
   },
   { timestamps: true }
 );

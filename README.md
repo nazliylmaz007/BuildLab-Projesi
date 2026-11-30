@@ -367,6 +367,31 @@ curl -X POST http://localhost:5000/api/users/avatar \
   -F "avatar=@./profil.webp"
 ```
 
+### Özel mesajlaşma
+
+Mesaj uç noktaları `Authorization: Bearer <token>` başlığı gerektirir.
+
+#### `GET /api/messages/conversations` (Korumalı)
+
+Mesajlaşılan kullanıcıları ve her konuşmanın en son mesajını son mesaj tarihine
+göre yeni-eski sırada döndürür.
+
+#### `GET /api/messages/:userId` (Korumalı)
+
+Giriş yapmış kullanıcı ile belirtilen kullanıcı arasındaki mesajları kronolojik
+sırada döndürür ve karşı taraftan gelen okunmamış mesajları okundu olarak
+işaretler.
+
+#### `POST /api/messages/:userId` (Korumalı)
+
+Belirtilen kullanıcıya mesaj gönderir.
+
+```json
+{
+  "content": "Lab görevindeki API bağlantısını birlikte inceleyebilir miyiz?"
+}
+```
+
 ### Projeler ve Lab'lar
 
 Korumalı uç noktalarda kayıt veya giriş yanıtındaki JWT'yi şu başlıkla gönderin:
@@ -397,6 +422,18 @@ Giriş yapmış kullanıcı adına yeni proje veya Lab oluşturur. `type` ve
   "description": "Birlikte görev takip uygulaması geliştirmek için açık Lab.",
   "type": "lab",
   "techStack": ["Java", "Spring Boot"],
+  "topic": "Backend",
+  "difficulty": "beginner",
+  "introContent": "Bu Lab'da Spring Boot ile basit bir REST API hazırlayacaksınız.",
+  "challenges": [
+    {
+      "title": "İlk endpoint",
+      "instruction": "GET /hello endpoint'ini oluşturun.",
+      "starterCode": "",
+      "expectedOutput": "Hello, world!",
+      "rewardPoints": 20
+    }
+  ],
   "repoUrl": "https://github.com/ornek/gorev-takip",
   "liveUrl": "https://ornek.example",
   "lookingForTeam": true
@@ -416,6 +453,22 @@ isteğinde dosya alanı `cover` olmalıdır. JPEG, PNG ve WebP biçimleri, en fa
 curl -X POST http://localhost:5000/api/projects/PROJECT_ID/cover \
   -H "Authorization: Bearer <token>" \
   -F "cover=@./kapak.webp"
+```
+
+#### `GET /api/labs/:id/overview`
+
+Lab başlığını, konusunu, zorluk seviyesini, ön bilgi metnini, katılımcı sayısını
+ve uygulama başlıklarını döndürür.
+
+#### `POST /api/labs/:id/challenges/:challengeId/complete` (Korumalı)
+
+Uygulama kodunu `submittedCode` alanıyla gönderir. Aynı kullanıcıya aynı
+uygulama için puan yalnızca bir kez eklenir.
+
+```json
+{
+  "submittedCode": "public String hello() { return \"Hello, world!\"; }"
+}
 ```
 
 #### `POST /api/projects/:id/join` (Korumalı)
@@ -557,6 +610,25 @@ Gönderiye yorum ekler ve güncel yorum listesini döndürür.
 Gönderiyi siler. Yalnızca gönderinin yazarı silebilir; diğer kullanıcılar `403`
 alır.
 
+### Ana sayfa akışı ve keşfet
+
+#### `GET /api/feed/home` (Korumalı)
+
+`Authorization: Bearer <token>` ile takip edilen kullanıcılar veya kullanıcının
+becerileriyle eşleşen etiket/teknolojilerden ilgili gönderi ve projeleri tek
+bir akışta, en yeniden en eskiye sıralı döndürür. Her sonuç `type`, `createdAt`
+ve `item` alanlarını taşır.
+
+#### `GET /api/feed/explore`
+
+Popüler gönderi, proje ve Lab'ları etkileşim sayısına göre yüksekten düşüğe
+sıralı döndürür. İsteğe bağlı `topic` ve `search` filtreleri birlikte
+kullanılabilir.
+
+```http
+GET /api/feed/explore?topic=Backend&search=API
+```
+
 ### Bildirimler
 
 Bildirim uç noktalarında `Authorization: Bearer <token>` başlığını kullanın.
@@ -573,6 +645,13 @@ Her bildirimin `sender` alanı `fullName` ve `username` ile doldurulur.
 Giriş yapmış kullanıcının okunmamış tüm bildirimlerini okundu olarak işaretler.
 Yanıtta güncellenen bildirim sayısı bulunur.
 
+### Liderlik tablosu
+
+#### `GET /api/leaderboard`
+
+Kullanıcıları puanlarına göre azalan sıralar ve ilk 50 kişiyi `rank`,
+`fullName`, `username`, `avatarUrl`, `points` ve `skills` alanlarıyla döndürür.
+
 ## Hata yanıtları
 
 Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `500` hatalarında ayrıca `error` alanı bulunabilir.
@@ -588,7 +667,8 @@ Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `50
 | `400` | Geçersiz istek, kimlik bilgileri veya model doğrulaması |
 | `401` | Korumalı uç noktada token eksik, geçersiz veya süresi dolmuş |
 | `403` | Proje/Lab sahibi olmayan kullanıcının, yetkisiz görev panosu üyesinin veya gönderi yazarı olmayan kullanıcının isteği |
-| `404` | Kullanıcı, gönderi, görev, proje/Lab, etkinlik, kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
+| `404` | Kullanıcı, gönderi, görev, uygulama, proje/Lab, etkinlik, kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
+| `409` | Lab uygulaması tamamlama kaydı beklenmeyen eşzamanlılık durumu nedeniyle güncellenemedi |
 | `500` | Beklenmeyen sunucu/veritabanı hatası |
 | `503` | Sağlık kontrolünde MongoDB bağlantısı etkin değil |
 

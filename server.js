@@ -12,6 +12,7 @@ const multer = require("multer");
 const auth = require("./middleware/auth");
 const Career = require("./models/Career");
 const Event = require("./models/Event");
+const Message = require("./models/Message");
 const Notification = require("./models/Notification");
 const Post = require("./models/Post");
 const Project = require("./models/Project");
@@ -74,6 +75,10 @@ function getPublicUser(user) {
   const publicUser = user.toObject();
   delete publicUser.password;
   return publicUser;
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
 function getSettings(user) {
@@ -506,8 +511,7 @@ app.get("/api/users", async (req, res, next) => {
           message: "search parametresi boş olmayan bir arama metni olmalıdır."
         });
       }
-      const escapedSearch = search.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const searchPattern = new RegExp(escapedSearch, "i");
+      const searchPattern = new RegExp(escapeRegex(search.trim()), "i");
       filter.$or = [
         { fullName: searchPattern },
         { username: searchPattern }
@@ -1124,6 +1128,10 @@ app.post("/api/projects", auth, async (req, res, next) => {
       repoUrl: body.repoUrl,
       liveUrl: body.liveUrl,
       lookingForTeam: body.lookingForTeam,
+      topic: body.topic,
+      difficulty: body.difficulty,
+      introContent: body.introContent,
+      challenges: body.challenges,
       owner: req.userId
     });
 
@@ -1588,7 +1596,11 @@ app.put("/api/projects/:id", auth, async (req, res, next) => {
       "techStack",
       "repoUrl",
       "liveUrl",
-      "lookingForTeam"
+      "lookingForTeam",
+      "topic",
+      "difficulty",
+      "introContent",
+      "challenges"
     ];
     let hasUpdates = false;
     allowedFields.forEach((field) => {
@@ -1669,6 +1681,423 @@ app.delete("/api/posts/:id", auth, async (req, res, next) => {
     return res.status(200).json({
       message: "Gönderi silindi."
     });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/messages/conversations", auth, async (req, res, next) => {
+  try {
+    const messages = await Message.find({
+      $or: [{ sender: req.userId }, { receiver: req.userId }]
+    })
+      .sort({ createdAt: -1, _id: -1 })
+      .populate("sender", "fullName username avatarUrl")
+      .populate("receiver", "fullName username avatarUrl");
+
+    const conversations = new Map();
+    messages.forEach((message) => {
+      if (!message.sender || !message.receiver) {
+        return;
+      }
+
+      const otherUser = message.sender._id.toString() === req.userId
+        ? message.receiver
+        : message.sender;
+      const otherUserId = otherUser._id.toString();
+      if (!conversations.has(otherUserId)) {
+        conversations.set(otherUserId, {
+          user: otherUser,
+          lastMessage: message
+        });
+      }
+    });
+
+    return res.status(200).json(Array.from(conversations.values()));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/messages/:userId", auth, async (req, res, next) => {
+  try {
+    const { userId } = req.params;
+    if (!mongoose.isValidObjectId(userId)) {
+      return res.status(400).json({
+        message: "Geçersiz kullanıcı ID formatı."
+      });
+    }
+
+    const otherUser = await User.findById(userId).select("_id");
+    if (!otherUser) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+
+    await Message.updateMany(
+      { sender: userId, receiver: req.userId, isRead: false },
+      { $set: { isRead: true } }
+    );
+    const messages = await Message.find({
+      $or: [
+        { sender: req.userId, receiver: userId },
+        { sender: userId, receiver: req.userId }
+      ]
+    })
+      .sort({ createdAt: 1, _id: 1 })
+      .populate("sender", "fullName username avatarUrl")
+      .populate("receiver", "fullName username avatarUrl");
+
+    return res.status(200).json(messages);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/messages/:userId", auth, async (req, res, next) => {
+  try {
+    const { userId } = req.params;
+    const { content } = req.body || {};
+    if (!mongoose.isValidObjectId(userId)) {
+      return res.status(400).json({
+        message: "Geçersiz kullanıcı ID formatı."
+      });
+    }
+    if (new mongoose.Types.ObjectId(userId).equals(req.userId)) {
+      return res.status(400).json({
+        message: "Kendinize mesaj gönderemezsiniz."
+      });
+    }
+    if (typeof content !== "string" || !content.trim()) {
+      return res.status(400).json({
+        message: "Mesaj içeriği boş olmayan bir metin olmalıdır."
+      });
+    }
+
+    const receiver = await User.findById(userId).select("_id");
+    if (!receiver) {
+      return res.status(404).json({
+        message: "Alıcı kullanıcı bulunamadı."
+      });
+    }
+
+    const message = new Message({
+      sender: req.userId,
+      receiver: userId,
+      content
+    });
+    await message.save();
+    await message.populate([
+      { path: "sender", select: "fullName username avatarUrl" },
+      { path: "receiver", select: "fullName username avatarUrl" }
+    ]);
+    return res.status(201).json(message);
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.get("/api/feed/home", auth, async (req, res, next) => {
+  try {
+    const user = await User.findById(req.userId).select("following skills");
+    if (!user) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+
+    const postCriteria = [];
+    if (user.following.length > 0) {
+      postCriteria.push({ author: { $in: user.following } });
+    }
+    if (user.skills.length > 0) {
+      postCriteria.push({ tags: { $in: user.skills } });
+    }
+    const projectCriteria = [];
+    if (user.following.length > 0) {
+      projectCriteria.push({ owner: { $in: user.following } });
+      projectCriteria.push({ collaborators: { $in: user.following } });
+    }
+    if (user.skills.length > 0) {
+      projectCriteria.push({ techStack: { $in: user.skills } });
+      projectCriteria.push({ topic: { $in: user.skills } });
+    }
+
+    const [posts, projects] = await Promise.all([
+      Post.find(postCriteria.length ? { $or: postCriteria } : { _id: { $in: [] } })
+        .sort({ createdAt: -1 })
+        .populate("author", "fullName username role avatarUrl")
+        .populate("comments.user", "fullName username avatarUrl"),
+      Project.find(
+        projectCriteria.length ? { $or: projectCriteria } : { _id: { $in: [] } }
+      )
+        .sort({ createdAt: -1 })
+        .populate("owner", "fullName username role avatarUrl")
+        .populate("collaborators", "fullName username role avatarUrl")
+    ]);
+
+    const feed = [
+      ...posts.map((post) => ({
+        type: "post",
+        createdAt: post.createdAt,
+        item: post
+      })),
+      ...projects.map((project) => ({
+        type: project.type,
+        createdAt: project.createdAt,
+        item: project
+      }))
+    ].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    return res.status(200).json(feed);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/feed/explore", async (req, res, next) => {
+  try {
+    const { topic, search } = req.query;
+    if (
+      topic !== undefined &&
+      (typeof topic !== "string" || !topic.trim())
+    ) {
+      return res.status(400).json({
+        message: "topic parametresi boş olmayan bir konu olmalıdır."
+      });
+    }
+    if (
+      search !== undefined &&
+      (typeof search !== "string" || !search.trim())
+    ) {
+      return res.status(400).json({
+        message: "search parametresi boş olmayan bir arama metni olmalıdır."
+      });
+    }
+
+    const topicPattern = topic === undefined
+      ? null
+      : new RegExp(escapeRegex(topic.trim()), "i");
+    const searchPattern = search === undefined
+      ? null
+      : new RegExp(escapeRegex(search.trim()), "i");
+    const projectCriteria = [];
+    const postCriteria = [];
+    if (topicPattern) {
+      projectCriteria.push({
+        $or: [{ topic: topicPattern }, { techStack: topicPattern }]
+      });
+      postCriteria.push({ tags: topicPattern });
+    }
+    if (searchPattern) {
+      projectCriteria.push({
+        $or: [
+          { title: searchPattern },
+          { description: searchPattern },
+          { topic: searchPattern },
+          { techStack: searchPattern }
+        ]
+      });
+      postCriteria.push({
+        $or: [
+          { content: searchPattern },
+          { codeSnippet: searchPattern },
+          { codeLanguage: searchPattern },
+          { tags: searchPattern }
+        ]
+      });
+    }
+
+    const projectFilter = projectCriteria.length
+      ? { $and: projectCriteria }
+      : {};
+    const postFilter = postCriteria.length
+      ? { $and: postCriteria }
+      : {};
+    const [projects, posts] = await Promise.all([
+      Project.find(projectFilter)
+        .populate("owner", "fullName username role avatarUrl")
+        .populate("collaborators", "fullName username role avatarUrl"),
+      Post.find(postFilter)
+        .populate("author", "fullName username role avatarUrl")
+        .populate("comments.user", "fullName username avatarUrl")
+    ]);
+
+    const popularItems = [
+      ...projects.map((project) => ({
+        type: project.type,
+        engagement: project.likes.length +
+          project.comments.length +
+          project.collaborators.length,
+        createdAt: project.createdAt,
+        item: project
+      })),
+      ...posts.map((post) => ({
+        type: "post",
+        engagement: post.likes.length + post.comments.length,
+        createdAt: post.createdAt,
+        item: post
+      }))
+    ].sort((a, b) => (
+      b.engagement - a.engagement ||
+      new Date(b.createdAt) - new Date(a.createdAt)
+    ));
+
+    return res.status(200).json(popularItems);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/labs/:id/overview", async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz Lab ID formatı."
+      });
+    }
+
+    const lab = await Project.findOne({ _id: id, type: "lab" }).select(
+      "title topic difficulty introContent collaborators challenges"
+    );
+    if (!lab) {
+      return res.status(404).json({
+        message: "Lab bulunamadı."
+      });
+    }
+
+    return res.status(200).json({
+      title: lab.title,
+      topic: lab.topic,
+      difficulty: lab.difficulty,
+      introContent: lab.introContent,
+      participantCount: lab.collaborators.length,
+      challenges: lab.challenges.map((challenge) => ({
+        id: challenge._id,
+        title: challenge.title
+      }))
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post(
+  "/api/labs/:id/challenges/:challengeId/complete",
+  auth,
+  async (req, res, next) => {
+    try {
+      const { id, challengeId } = req.params;
+      const { submittedCode } = req.body || {};
+      if (
+        !mongoose.isValidObjectId(id) ||
+        !mongoose.isValidObjectId(challengeId)
+      ) {
+        return res.status(400).json({
+          message: "Geçersiz Lab veya uygulama ID formatı."
+        });
+      }
+      if (typeof submittedCode !== "string" || !submittedCode.trim()) {
+        return res.status(400).json({
+          message: "submittedCode boş olmayan bir metin olmalıdır."
+        });
+      }
+
+      const lab = await Project.findOne({ _id: id, type: "lab" });
+      if (!lab) {
+        return res.status(404).json({
+          message: "Lab bulunamadı."
+        });
+      }
+      const challenge = lab.challenges.id(challengeId);
+      if (!challenge) {
+        return res.status(404).json({
+          message: "Lab uygulaması bulunamadı."
+        });
+      }
+
+      const user = await User.findOneAndUpdate(
+        {
+          _id: req.userId,
+          completedChallenges: { $ne: challenge._id }
+        },
+        {
+          $addToSet: { completedChallenges: challenge._id },
+          $inc: { points: challenge.rewardPoints }
+        },
+        { new: true, runValidators: true }
+      ).select("points completedChallenges");
+
+      if (user) {
+        return res.status(200).json({
+          completed: true,
+          alreadyCompleted: false,
+          awardedPoints: challenge.rewardPoints,
+          points: user.points
+        });
+      }
+
+      const existingUser = await User.findById(req.userId).select(
+        "points completedChallenges"
+      );
+      if (!existingUser) {
+        return res.status(404).json({
+          message: "Kullanıcı bulunamadı."
+        });
+      }
+      if (existingUser.completedChallenges.some(
+        (completedChallengeId) => completedChallengeId.equals(challenge._id)
+      )) {
+        return res.status(200).json({
+          completed: true,
+          alreadyCompleted: true,
+          awardedPoints: 0,
+          points: existingUser.points
+        });
+      }
+
+      return res.status(409).json({
+        message: "Uygulama tamamlanamadı; lütfen tekrar deneyin."
+      });
+    } catch (error) {
+      if (error.name === "ValidationError" || error.name === "CastError") {
+        return res.status(400).json({ message: error.message });
+      }
+      return next(error);
+    }
+  }
+);
+
+app.get("/api/leaderboard", async (req, res, next) => {
+  try {
+    const users = await User.aggregate([
+      { $addFields: { points: { $ifNull: ["$points", 0] } } },
+      { $sort: { points: -1, createdAt: 1, _id: 1 } },
+      { $limit: 50 },
+      {
+        $project: {
+          fullName: 1,
+          username: 1,
+          avatarUrl: 1,
+          points: 1,
+          skills: 1
+        }
+      }
+    ]);
+
+    return res.status(200).json(users.map((user, index) => ({
+      rank: index + 1,
+      fullName: user.fullName,
+      username: user.username,
+      avatarUrl: user.avatarUrl,
+      points: user.points,
+      skills: user.skills
+    })));
   } catch (error) {
     return next(error);
   }
