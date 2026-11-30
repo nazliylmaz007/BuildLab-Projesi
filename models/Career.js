@@ -19,6 +19,32 @@ const careerSchema = new mongoose.Schema(
       required: true,
       trim: true
     },
+    postedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User"
+    },
+    company: {
+      type: String,
+      required: true,
+      trim: true
+    },
+    location: {
+      type: String,
+      default: "Uzaktan (Remote)"
+    },
+    employmentType: {
+      type: String,
+      enum: ["full-time", "part-time", "internship", "freelance"],
+      default: "full-time"
+    },
+    requiredSkills: {
+      type: [String],
+      default: []
+    },
+    isEasyApply: {
+      type: Boolean,
+      default: true
+    },
     skills: {
       type: [String],
       default: []
@@ -36,9 +62,16 @@ const careerSchema = new mongoose.Schema(
         type: mongoose.Schema.Types.ObjectId,
         ref: "User"
       },
+      cvSnapshotUrl: String,
+      phoneSnapshot: String,
       note: {
         type: String,
         default: ""
+      },
+      status: {
+        type: String,
+        enum: ["pending", "reviewed", "accepted", "rejected"],
+        default: "pending"
       },
       appliedAt: {
         type: Date,

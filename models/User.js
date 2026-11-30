@@ -53,6 +53,20 @@ const userSchema = new mongoose.Schema(
       trim: true,
       default: ""
     },
+    cvUrl: {
+      type: String,
+      default: ""
+    },
+    phone: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    portfolioUrl: {
+      type: String,
+      trim: true,
+      default: ""
+    },
     followers: [{
       type: mongoose.Schema.Types.ObjectId,
       ref: "User"

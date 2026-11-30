@@ -19,6 +19,7 @@ async function seed() {
       {
         title: "Backend Geliştirici",
         slug: "backend-gelistirici",
+        company: "Kodetrix",
         description:
           "Olceklenebilir API'ler, veritabani katmanlari ve guvenli sunucu uygulamalari gelistirir.",
         skills: [
@@ -41,6 +42,7 @@ async function seed() {
       {
         title: "Frontend & Erişilebilirlik Geliştirici",
         slug: "frontend-erisebilirlik-gelistirici",
+        company: "Kodetrix",
         description:
           "Kullanici odakli, performansli ve WCAG standartlarina uygun arayuzler tasarlar.",
         skills: [
@@ -64,6 +66,7 @@ async function seed() {
       {
         title: "Gömülü Sistemler & IoT Mühendisi",
         slug: "gomulu-sistemler-iot-muhendisi",
+        company: "Kodetrix",
         description:
           "Mikrodenetleyiciler, sensorler ve haberlesme protokolleriyle akilli donanim sistemleri gelistirir.",
         skills: [

@@ -61,11 +61,21 @@ Tüm uç noktalar `http://localhost:5000` temel adresini kullanır. `{id}` Mongo
 ### `GET /api/health`
 
 Sunucu ve MongoDB bağlantı durumunu döndürür. Veritabanı bağlıysa `200`, bağlı değilse `503` yanıtı verir.
+Yanıtta ayrıca sunucu çalışma süresi (`uptime`) ve anlık bellek ölçümleri
+(`memoryUsage`) bulunur.
 
 ```json
 {
   "status": "healthy",
   "database": "connected",
+  "uptime": 3600.5,
+  "memoryUsage": {
+    "rss": 73400320,
+    "heapTotal": 31457280,
+    "heapUsed": 20971520,
+    "external": 2097152,
+    "arrayBuffers": 1048576
+  },
   "timestamp": "2026-11-29T15:00:00.000Z"
 }
 ```
@@ -80,6 +90,11 @@ Tüm kariyer alanlarını başlığa göre sıralı döndürür.
     "_id": "674abc1234567890abcdef01",
     "title": "Backend Geliştirici",
     "slug": "backend-gelistirici",
+    "company": "Kodetrix",
+    "location": "Uzaktan (Remote)",
+    "employmentType": "full-time",
+    "requiredSkills": ["Node.js", "Express", "MongoDB"],
+    "isEasyApply": true,
     "description": "Olceklenebilir API'ler, veritabani katmanlari ve guvenli sunucu uygulamalari gelistirir.",
     "skills": ["Node.js", "Express", "MongoDB", "REST API", "Redis", "Docker"],
     "roadmap": [
@@ -96,6 +111,28 @@ Tüm kariyer alanlarını başlığa göre sıralı döndürür.
 ]
 ```
 
+### `POST /api/careers` (Korumalı)
+
+Giriş yapmış kullanıcı adına iş veya staj ilanı yayınlar. `title`, `company` ve
+`description` zorunludur. `slug` gönderilmezse başlıktan benzersiz bir slug
+oluşturulur. `location`, `employmentType`, `requiredSkills` ve `isEasyApply`
+isteğe bağlıdır.
+
+```json
+{
+  "title": "Backend Geliştirici",
+  "company": "Örnek Teknoloji",
+  "description": "Node.js servislerini geliştirecek ekip arkadaşı arıyoruz.",
+  "location": "İstanbul / Hibrit",
+  "employmentType": "full-time",
+  "requiredSkills": ["Node.js", "MongoDB"],
+  "isEasyApply": true
+}
+```
+
+Başarılı oluşturma `201` ve oluşturulan ilanı döndürür. İlan sahibi
+(`postedBy`) oturum açmış kullanıcıdan atanır.
+
 ### `GET /api/careers/:idOrSlug`
 
 ObjectId veya slug ile tek kariyer alanını ve ona bağlı etkinlikleri döndürür. Etkinlikler başlangıç tarihine göre sıralıdır; her etkinliğin `careerId` alanı kariyer nesnesiyle doldurulur.
@@ -108,6 +145,11 @@ ObjectId veya slug ile tek kariyer alanını ve ona bağlı etkinlikleri döndü
     "_id": "674abc1234567890abcdef01",
     "title": "Backend Geliştirici",
     "slug": "backend-gelistirici",
+    "company": "Kodetrix",
+    "location": "Uzaktan (Remote)",
+    "employmentType": "full-time",
+    "requiredSkills": ["Node.js", "Express", "MongoDB"],
+    "isEasyApply": true,
     "description": "Olceklenebilir API'ler, veritabani katmanlari ve guvenli sunucu uygulamalari gelistirir.",
     "skills": ["Node.js", "Express", "MongoDB", "REST API", "Redis", "Docker"],
     "roadmap": ["JavaScript ve Node.js temelleri", "Express ile web sunucusu"],
@@ -171,6 +213,26 @@ isteğe bağlıdır. Aynı kullanıcı aynı kariyere ikinci kez başvurursa `40
 ```
 
 Başarılı başvuru `201` ve oluşturulan başvuru bilgisini döndürür.
+
+### `POST /api/careers/:id/easy-apply` (Korumalı)
+
+Profilinizdeki CV ve telefon bilgilerini kullanarak ilana başvurur. Önce
+`POST /api/users/cv` ile CV yüklenmiş olmalıdır. Aynı ilana ikinci başvuru
+`400` döndürür.
+
+```http
+POST /api/careers/674abc1234567890abcdef01/easy-apply
+Authorization: Bearer <token>
+```
+
+Başarılı başvuru `201` ve başvuru bilgisini döndürür; CV ve telefon
+başvuru anındaki değerleriyle saklanır.
+
+### `GET /api/careers/:id/applicants` (Korumalı)
+
+Yalnızca ilanı yayınlayan kullanıcı başvuran adayların adını, kullanıcı adını,
+e-postasını, becerilerini ve başvuru anındaki CV/telefon bilgilerini görebilir.
+Diğer kullanıcılar `403` alır.
 
 ### `GET /api/events`
 
@@ -332,7 +394,8 @@ Kullanıcı profilini şifre hariç döndürür; `followers` ve `following` list
 
 `Authorization: Bearer <token>` başlığını göndererek kendi profil alanlarınızı
 güncelleyin. İstek gövdesinde `fullName`, `bio`, `skills`, `githubUrl`,
-`linkedinUrl`, `role` ve `colorBlindMode` alanlarından istenenleri sağlayın.
+`linkedinUrl`, `phone`, `portfolioUrl`, `role` ve `colorBlindMode` alanlarından
+istenenleri sağlayın.
 
 ```json
 {
@@ -341,9 +404,24 @@ güncelleyin. İstek gövdesinde `fullName`, `bio`, `skills`, `githubUrl`,
   "skills": ["Java", "Node.js"],
   "githubUrl": "https://github.com/hatice",
   "linkedinUrl": "https://www.linkedin.com/in/hatice",
+  "phone": "+90 555 000 00 00",
+  "portfolioUrl": "https://hatice.example",
   "role": "developer",
   "colorBlindMode": "none"
 }
+```
+
+#### `POST /api/users/cv` (Korumalı)
+
+Özgeçmişi profilinize bir kez yükleyin; Easy Apply başvurularında CV yolu
+başvuru anındaki haliyle saklanır. `Authorization: Bearer <token>` ve
+`multipart/form-data` kullanın. Dosya alanının adı `cv` olmalı; yalnızca PDF,
+en fazla 5 MB kabul edilir. Başarılı yanıtta güncel kullanıcı ve `cvUrl` döner.
+
+```bash
+curl -X POST http://localhost:5000/api/users/cv \
+  -H "Authorization: Bearer <token>" \
+  -F "cv=@./ozgecmis.pdf"
 ```
 
 #### `POST /api/users/:id/follow` (Korumalı)

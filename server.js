@@ -34,10 +34,12 @@ const uploadsDirectory = path.join(__dirname, "uploads");
 const avatarsDirectory = path.join(uploadsDirectory, "avatars");
 const postsDirectory = path.join(uploadsDirectory, "posts");
 const projectsDirectory = path.join(uploadsDirectory, "projects");
+const cvsDirectory = path.join(uploadsDirectory, "cvs");
 
 fs.mkdirSync(avatarsDirectory, { recursive: true });
 fs.mkdirSync(postsDirectory, { recursive: true });
 fs.mkdirSync(projectsDirectory, { recursive: true });
+fs.mkdirSync(cvsDirectory, { recursive: true });
 
 const avatarExtensions = {
   "image/jpeg": ".jpg",
@@ -67,6 +69,23 @@ function createImageUpload(destination) {
 const avatarUpload = createImageUpload(avatarsDirectory);
 const postImageUpload = createImageUpload(postsDirectory);
 const projectCoverUpload = createImageUpload(projectsDirectory);
+const cvUpload = multer({
+  storage: multer.diskStorage({
+    destination: cvsDirectory,
+    filename: (req, file, callback) => {
+      callback(null, `${Date.now()}-${crypto.randomBytes(16).toString("hex")}.pdf`);
+    }
+  }),
+  limits: {
+    fileSize: 5 * 1024 * 1024
+  },
+  fileFilter: (req, file, callback) => {
+    if (file.mimetype !== "application/pdf") {
+      return callback(null, false);
+    }
+    return callback(null, true);
+  }
+});
 
 function getPagination(query) {
   const pageValue = query.page === undefined ? "1" : query.page;
@@ -550,7 +569,7 @@ app.get("/api/users", async (req, res, next) => {
       ];
     }
 
-    const users = await User.find(filter).select("-password").lean();
+    const users = await User.find(filter).select("-password -cvUrl -phone").lean();
     return res.status(200).json(users);
   } catch (error) {
     return next(error);
@@ -567,7 +586,7 @@ app.get("/api/users/:id", async (req, res, next) => {
     }
 
     const user = await User.findById(id)
-      .select("-password")
+      .select("-password -cvUrl -phone")
       .populate("followers", "fullName username role avatarUrl")
       .populate("following", "fullName username role avatarUrl");
 
@@ -594,6 +613,8 @@ app.put("/api/users/profile", auth, async (req, res, next) => {
       "skills",
       "githubUrl",
       "linkedinUrl",
+      "phone",
+      "portfolioUrl",
       "role",
       "colorBlindMode"
     ];
@@ -643,6 +664,35 @@ app.post("/api/users/avatar", auth, avatarUpload.single("avatar"), async (req, r
     const user = await User.findByIdAndUpdate(
       req.userId,
       { avatarUrl: `/uploads/avatars/${req.file.filename}` },
+      { new: true, runValidators: true }
+    ).select("-password");
+
+    if (!user) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+
+    return res.status(200).json({ user });
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.post("/api/users/cv", auth, cvUpload.single("cv"), async (req, res, next) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        message: "En fazla 5 MB boyutunda bir PDF özgeçmiş dosyası gereklidir."
+      });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.userId,
+      { cvUrl: `/uploads/cvs/${req.file.filename}` },
       { new: true, runValidators: true }
     ).select("-password");
 
@@ -766,6 +816,51 @@ app.get("/api/careers", async (req, res, next) => {
   }
 });
 
+app.post("/api/careers", auth, async (req, res, next) => {
+  try {
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+      ? req.body
+      : {};
+    const titleSlug = typeof body.title === "string"
+      ? body.title
+        .trim()
+        .toLowerCase()
+        .replace(/ı/g, "i")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "")
+      : "";
+    const slug = typeof body.slug === "string" && body.slug.trim()
+      ? body.slug.trim().toLowerCase()
+      : `${titleSlug || "ilan"}-${crypto.randomBytes(4).toString("hex")}`;
+    const career = new Career({
+      title: body.title,
+      slug,
+      description: body.description,
+      postedBy: req.userId,
+      company: body.company,
+      location: body.location,
+      employmentType: body.employmentType,
+      requiredSkills: body.requiredSkills,
+      isEasyApply: body.isEasyApply,
+      skills: body.skills,
+      roadmap: body.roadmap,
+      icon: body.icon
+    });
+
+    await career.save();
+    return res.status(201).json(career);
+  } catch (error) {
+    if (error.code === 11000 || error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({
+        message: error.code === 11000 ? "Bu ilan slug değeri zaten kullanılıyor." : error.message
+      });
+    }
+    return next(error);
+  }
+});
+
 app.get("/api/careers/:id/events", async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -847,13 +942,25 @@ app.post("/api/careers/:id/apply", auth, async (req, res, next) => {
       });
     }
 
-    career.applicants.push({
-      user: req.userId,
-      note: note === undefined ? "" : note.trim()
-    });
-    await career.save();
+    const updatedCareer = await Career.findOneAndUpdate(
+      { _id: id, "applicants.user": { $ne: req.userId } },
+      {
+        $push: {
+          applicants: {
+            user: req.userId,
+            note: note === undefined ? "" : note.trim()
+          }
+        }
+      },
+      { new: true, runValidators: true }
+    );
+    if (!updatedCareer) {
+      return res.status(400).json({
+        message: "Bu kariyere daha önce başvurdunuz."
+      });
+    }
 
-    const application = career.applicants[career.applicants.length - 1];
+    const application = updatedCareer.applicants[updatedCareer.applicants.length - 1];
     return res.status(201).json({
       message: "Kariyer başvurusu oluşturuldu.",
       application
@@ -862,6 +969,129 @@ app.post("/api/careers/:id/apply", auth, async (req, res, next) => {
     if (error.name === "ValidationError" || error.name === "CastError") {
       return res.status(400).json({ message: error.message });
     }
+    return next(error);
+  }
+});
+
+app.post("/api/careers/:id/easy-apply", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz kariyer ID formatı."
+      });
+    }
+
+    const career = await Career.findById(id);
+    if (!career) {
+      return res.status(404).json({
+        message: "Kariyer bulunamadı."
+      });
+    }
+    if (!career.isEasyApply) {
+      return res.status(400).json({
+        message: "Bu ilan kolay başvuruyu desteklemiyor."
+      });
+    }
+    if (career.applicants.some(
+      (application) => application.user && application.user.equals(req.userId)
+    )) {
+      return res.status(400).json({
+        message: "Bu kariyere daha önce başvurdunuz."
+      });
+    }
+
+    const user = await User.findById(req.userId).select("cvUrl phone skills");
+    if (!user) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+    if (!user.cvUrl) {
+      return res.status(400).json({
+        message: "Kolay başvuru için önce profilinize CV yüklemelisiniz"
+      });
+    }
+
+    const updatedCareer = await Career.findOneAndUpdate(
+      {
+        _id: id,
+        isEasyApply: { $ne: false },
+        "applicants.user": { $ne: user._id }
+      },
+      {
+        $push: {
+          applicants: {
+            user: user._id,
+            cvSnapshotUrl: user.cvUrl,
+            phoneSnapshot: user.phone
+          }
+        }
+      },
+      { new: true, runValidators: true }
+    );
+    if (!updatedCareer) {
+      const currentCareer = await Career.findById(id).select("isEasyApply");
+      if (!currentCareer) {
+        return res.status(404).json({
+          message: "Kariyer bulunamadı."
+        });
+      }
+      if (!currentCareer.isEasyApply) {
+        return res.status(400).json({
+          message: "Bu ilan kolay başvuruyu desteklemiyor."
+        });
+      }
+      return res.status(400).json({
+        message: "Bu kariyere daha önce başvurdunuz."
+      });
+    }
+
+    await updatedCareer.populate("applicants.user", "fullName username email skills");
+    const application = updatedCareer.applicants[updatedCareer.applicants.length - 1];
+    return res.status(201).json({
+      message: "Başvurunuz başarıyla gönderildi.",
+      application
+    });
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.get("/api/careers/:id/applicants", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz kariyer ID formatı."
+      });
+    }
+
+    const career = await Career.findById(id);
+    if (!career) {
+      return res.status(404).json({
+        message: "Kariyer bulunamadı."
+      });
+    }
+    if (!career.postedBy || !career.postedBy.equals(req.userId)) {
+      return res.status(403).json({
+        message: "Bu ilanın başvuranlarını görme yetkiniz yok."
+      });
+    }
+
+    await career.populate("applicants.user", "fullName username email skills");
+    return res.status(200).json(career.applicants.map((application) => ({
+      fullName: application.user ? application.user.fullName : null,
+      username: application.user ? application.user.username : null,
+      email: application.user ? application.user.email : null,
+      skills: application.user ? application.user.skills : [],
+      cvSnapshotUrl: application.cvSnapshotUrl,
+      phoneSnapshot: application.phoneSnapshot
+    })));
+  } catch (error) {
     return next(error);
   }
 });
@@ -2212,10 +2442,12 @@ app.use((req, res) => {
 app.use((error, req, res, next) => {
   if (error instanceof multer.MulterError) {
     const isFileTooLarge = error.code === "LIMIT_FILE_SIZE";
+    const isCvUpload = req.path === "/api/users/cv";
+    const fileType = isCvUpload ? "CV" : "Avatar";
     return res.status(isFileTooLarge ? 413 : 400).json({
       message: isFileTooLarge
-        ? "Avatar dosyası 5 MB sınırını aşamaz."
-        : "Avatar yükleme isteği geçersiz."
+        ? `${fileType} dosyası 5 MB sınırını aşamaz.`
+        : `${fileType} yükleme isteği geçersiz.`
     });
   }
 
