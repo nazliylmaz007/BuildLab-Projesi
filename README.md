@@ -38,7 +38,7 @@ Kullanıcı adı, parola ve küme adresi değerlerini Atlas bilgilerinizle deği
 npm run seed
 ```
 
-Seed işlemi mevcut `events` ve `careers` koleksiyonlarındaki **tüm kayıtları siler**, ardından 3 kariyer alanı ve bu alanlara bağlı toplam 6 etkinlik ekler. Yalnızca örnek/veri tabanı için ayrılmış bir Atlas veritabanında çalıştırın; mevcut gerçek veriler silinir. İşlem tamamlanınca MongoDB bağlantısı kapatılır.
+Seed işlemi mevcut `events` ve `careers` koleksiyonlarındaki **tüm kayıtları siler**, ardından 17 farklı şirkete ait iş/staj ilanı ve bu ilanlarla ilişkili 17 yazılım etkinliği ekler. Yalnızca örnek/veri tabanı için ayrılmış bir Atlas veritabanında çalıştırın; mevcut gerçek veriler silinir. İşlem tamamlanınca MongoDB bağlantısı kapatılır.
 
 ## Sunucuyu başlatma
 
