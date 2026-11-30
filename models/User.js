@@ -41,6 +41,10 @@ const userSchema = new mongoose.Schema(
       maxlength: 300,
       default: ""
     },
+    avatarUrl: {
+      type: String,
+      default: ""
+    },
     githubUrl: {
       type: String,
       trim: true,

@@ -5,6 +5,10 @@ const mongoose = require("mongoose");
 const cors = require("cors");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
+const multer = require("multer");
 const auth = require("./middleware/auth");
 const Career = require("./models/Career");
 const Event = require("./models/Event");
@@ -16,9 +20,38 @@ const User = require("./models/User");
 const app = express();
 const PORT = process.env.PORT || 5000;
 const TASK_STATUSES = ["todo", "in_progress", "done"];
+const uploadsDirectory = path.join(__dirname, "uploads");
+const avatarsDirectory = path.join(uploadsDirectory, "avatars");
+
+fs.mkdirSync(avatarsDirectory, { recursive: true });
+
+const avatarExtensions = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp"
+};
+const avatarUpload = multer({
+  storage: multer.diskStorage({
+    destination: avatarsDirectory,
+    filename: (req, file, callback) => {
+      const filename = `${Date.now()}-${crypto.randomBytes(16).toString("hex")}${avatarExtensions[file.mimetype]}`;
+      callback(null, filename);
+    }
+  }),
+  limits: {
+    fileSize: 5 * 1024 * 1024
+  },
+  fileFilter: (req, file, callback) => {
+    if (!Object.prototype.hasOwnProperty.call(avatarExtensions, file.mimetype)) {
+      return callback(null, false);
+    }
+    return callback(null, true);
+  }
+});
 
 app.use(cors());
 app.use(express.json());
+app.use("/uploads", express.static(path.join(__dirname, "uploads")));
 
 function getPublicUser(user) {
   const publicUser = user.toObject();
@@ -233,8 +266,8 @@ app.get("/api/users/:id", async (req, res, next) => {
 
     const user = await User.findById(id)
       .select("-password")
-      .populate("followers", "fullName username role")
-      .populate("following", "fullName username role");
+      .populate("followers", "fullName username role avatarUrl")
+      .populate("following", "fullName username role avatarUrl");
 
     if (!user) {
       return res.status(404).json({
@@ -289,6 +322,35 @@ app.put("/api/users/profile", auth, async (req, res, next) => {
     }
 
     return res.status(200).json(user);
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.post("/api/users/avatar", auth, avatarUpload.single("avatar"), async (req, res, next) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        message: "JPEG, PNG veya WebP formatında bir avatar dosyası gereklidir."
+      });
+    }
+
+    const user = await User.findByIdAndUpdate(
+      req.userId,
+      { avatarUrl: `/uploads/avatars/${req.file.filename}` },
+      { new: true, runValidators: true }
+    ).select("-password");
+
+    if (!user) {
+      return res.status(404).json({
+        message: "Kullanıcı bulunamadı."
+      });
+    }
+
+    return res.status(200).json({ user });
   } catch (error) {
     if (error.name === "ValidationError" || error.name === "CastError") {
       return res.status(400).json({ message: error.message });
@@ -584,8 +646,8 @@ app.get("/api/posts", async (req, res, next) => {
 
     const posts = await Post.find(filter)
       .sort({ createdAt: -1 })
-      .populate("author", "fullName username role")
-      .populate("comments.user", "fullName username");
+      .populate("author", "fullName username role avatarUrl")
+      .populate("comments.user", "fullName username avatarUrl");
 
     return res.status(200).json(posts);
   } catch (error) {
@@ -725,8 +787,8 @@ app.get("/api/projects", async (req, res, next) => {
 
     const projects = await Project.find(filter)
       .sort({ createdAt: -1 })
-      .populate("owner", "fullName username role")
-      .populate("collaborators", "fullName username role");
+      .populate("owner", "fullName username role avatarUrl")
+      .populate("collaborators", "fullName username role avatarUrl");
 
     return res.status(200).json(projects);
   } catch (error) {
@@ -1251,6 +1313,15 @@ app.use((req, res) => {
 });
 
 app.use((error, req, res, next) => {
+  if (error instanceof multer.MulterError) {
+    const isFileTooLarge = error.code === "LIMIT_FILE_SIZE";
+    return res.status(isFileTooLarge ? 413 : 400).json({
+      message: isFileTooLarge
+        ? "Avatar dosyası 5 MB sınırını aşamaz."
+        : "Avatar yükleme isteği geçersiz."
+    });
+  }
+
   console.error(error);
   res.status(500).json({
     message: "Sunucu hatası oluştu.",

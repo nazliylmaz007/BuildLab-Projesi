@@ -289,6 +289,22 @@ güncelleyin. İstek gövdesinde `fullName`, `bio`, `skills`, `githubUrl`,
 `Authorization: Bearer <token>` ile kullanıcıyı takip eder; tekrar çağrıldığında
 takipten çıkarır. Kendini takip etme isteği `400` döndürür.
 
+#### `POST /api/users/avatar` (Korumalı)
+
+Profil fotoğrafı yüklemek için `Authorization: Bearer <token>` başlığını ve
+`multipart/form-data` içerik türünü kullanın. Dosya alanının adı `avatar`
+olmalıdır. JPEG, PNG ve WebP dosyaları kabul edilir; en fazla dosya boyutu
+5 MB'tır. Başarılı yanıtta güncel kullanıcı (şifre hariç) ve `/uploads/avatars/`
+altında erişilebilen `avatarUrl` döner.
+
+Örnek `curl` isteği:
+
+```bash
+curl -X POST http://localhost:5000/api/users/avatar \
+  -H "Authorization: Bearer <token>" \
+  -F "avatar=@./profil.webp"
+```
+
 ### Projeler ve Lab'lar
 
 Korumalı uç noktalarda kayıt veya giriş yanıtındaki JWT'yi şu başlıkla gönderin:
