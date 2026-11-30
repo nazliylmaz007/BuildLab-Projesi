@@ -346,6 +346,49 @@ Projeye yorum ekler ve güncel yorum listesini döndürür.
 }
 ```
 
+#### Lab görev panosu
+
+Görev panosu görevleri `todo`, `in_progress` veya `done` durumlarında tutar.
+Görev ekleme ve güncelleme yalnızca proje/Lab sahibi ya da katılımcılarına
+açıktır. `assignedTo` yalnızca aynı proje/Lab sahibi veya katılımcılarından
+birine atanabilir. Korumalı uç noktalarda `Authorization: Bearer <token>`
+başlığını gönderin.
+
+##### `GET /api/projects/:id/tasks`
+
+Proje/Lab görevlerini döndürür; `assignedTo` ve `createdBy` kullanıcılarında
+`fullName` ile `username` alanları doldurulur.
+
+##### `POST /api/projects/:id/tasks` (Korumalı)
+
+Yeni görev oluşturur. `title` zorunlu; diğer alanlar isteğe bağlıdır.
+
+```json
+{
+  "title": "Giriş API'sini tamamla",
+  "description": "JWT doğrulaması ve hata yanıtlarını ekle.",
+  "status": "in_progress",
+  "assignedTo": "674abc1234567890abcdef01"
+}
+```
+
+Başarılı oluşturma `201` ve oluşturulan görevi döndürür.
+
+##### `PATCH /api/projects/:id/tasks/:taskId` (Korumalı)
+
+`title`, `description`, `status` veya `assignedTo` alanlarını günceller.
+Atamayı kaldırmak için `assignedTo: null` gönderilebilir.
+
+```json
+{
+  "status": "done"
+}
+```
+
+##### `DELETE /api/projects/:id/tasks/:taskId` (Korumalı)
+
+Görevi yalnızca proje/Lab sahibi veya görevi oluşturan kişi silebilir.
+
 #### `PUT /api/projects/:id` (Korumalı)
 
 Proje veya Lab başlığı, açıklaması, türü, teknoloji listesi, depo/demo URL'leri
@@ -440,8 +483,8 @@ Hata yanıtları JSON gövdesinde `message` alanı taşır. Sunucu kaynaklı `50
 | --- | --- |
 | `400` | Geçersiz istek, kimlik bilgileri veya model doğrulaması |
 | `401` | Korumalı uç noktada token eksik, geçersiz veya süresi dolmuş |
-| `403` | Proje/Lab sahibi olmayan kullanıcının veya gönderi yazarı olmayan kullanıcının yetkisiz isteği |
-| `404` | Kullanıcı, gönderi, proje/Lab, etkinlik, kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
+| `403` | Proje/Lab sahibi olmayan kullanıcının, yetkisiz görev panosu üyesinin veya gönderi yazarı olmayan kullanıcının isteği |
+| `404` | Kullanıcı, gönderi, görev, proje/Lab, etkinlik, kariyer, filtrelenen kariyer veya API uç noktası bulunamadı |
 | `500` | Beklenmeyen sunucu/veritabanı hatası |
 | `503` | Sağlık kontrolünde MongoDB bağlantısı etkin değil |
 

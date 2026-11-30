@@ -15,6 +15,7 @@ const User = require("./models/User");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const TASK_STATUSES = ["todo", "in_progress", "done"];
 
 app.use(cors());
 app.use(express.json());
@@ -23,6 +24,11 @@ function getPublicUser(user) {
   const publicUser = user.toObject();
   delete publicUser.password;
   return publicUser;
+}
+
+function isProjectMember(project, userId) {
+  return project.owner.equals(userId) ||
+    project.collaborators.some((collaboratorId) => collaboratorId.equals(userId));
 }
 
 async function createNotification(notification) {
@@ -895,6 +901,228 @@ app.post("/api/projects/:id/comments", auth, async (req, res, next) => {
     if (error.name === "ValidationError" || error.name === "CastError") {
       return res.status(400).json({ message: error.message });
     }
+    return next(error);
+  }
+});
+
+app.get("/api/projects/:id/tasks", async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz proje ID formatı."
+      });
+    }
+
+    const project = await Project.findById(id);
+    if (!project) {
+      return res.status(404).json({
+        message: "Proje veya Lab bulunamadı."
+      });
+    }
+
+    await project.populate([
+      { path: "tasks.assignedTo", select: "fullName username" },
+      { path: "tasks.createdBy", select: "fullName username" }
+    ]);
+    return res.status(200).json(project.tasks);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/projects/:id/tasks", auth, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Geçersiz proje ID formatı."
+      });
+    }
+
+    const project = await Project.findById(id);
+    if (!project) {
+      return res.status(404).json({
+        message: "Proje veya Lab bulunamadı."
+      });
+    }
+    if (!isProjectMember(project, req.userId)) {
+      return res.status(403).json({
+        message: "Yalnızca proje sahibi veya katılımcıları görev ekleyebilir."
+      });
+    }
+
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+      ? req.body
+      : {};
+    if (
+      body.status !== undefined &&
+      (typeof body.status !== "string" || !TASK_STATUSES.includes(body.status))
+    ) {
+      return res.status(400).json({
+        message: "status todo, in_progress veya done olmalıdır."
+      });
+    }
+    if (
+      body.assignedTo !== undefined &&
+      body.assignedTo !== null &&
+      (
+        typeof body.assignedTo !== "string" ||
+        !mongoose.isValidObjectId(body.assignedTo) ||
+        !isProjectMember(project, body.assignedTo)
+      )
+    ) {
+      return res.status(400).json({
+        message: "Görev yalnızca proje sahibi veya bir katılımcıya atanabilir."
+      });
+    }
+
+    project.tasks.push({
+      title: body.title,
+      description: body.description,
+      status: body.status,
+      assignedTo: body.assignedTo || undefined,
+      createdBy: req.userId
+    });
+
+    await project.save();
+    const taskId = project.tasks[project.tasks.length - 1]._id;
+    await project.populate([
+      { path: "tasks.assignedTo", select: "fullName username" },
+      { path: "tasks.createdBy", select: "fullName username" }
+    ]);
+    return res.status(201).json({
+      task: project.tasks.id(taskId)
+    });
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.patch("/api/projects/:id/tasks/:taskId", auth, async (req, res, next) => {
+  try {
+    const { id, taskId } = req.params;
+    if (!mongoose.isValidObjectId(id) || !mongoose.isValidObjectId(taskId)) {
+      return res.status(400).json({
+        message: "Geçersiz proje veya görev ID formatı."
+      });
+    }
+
+    const project = await Project.findById(id);
+    if (!project) {
+      return res.status(404).json({
+        message: "Proje veya Lab bulunamadı."
+      });
+    }
+    if (!isProjectMember(project, req.userId)) {
+      return res.status(403).json({
+        message: "Yalnızca proje sahibi veya katılımcıları görev güncelleyebilir."
+      });
+    }
+
+    const task = project.tasks.id(taskId);
+    if (!task) {
+      return res.status(404).json({
+        message: "Görev bulunamadı."
+      });
+    }
+
+    const body = req.body && typeof req.body === "object" && !Array.isArray(req.body)
+      ? req.body
+      : {};
+    if (
+      Object.prototype.hasOwnProperty.call(body, "status") &&
+      (typeof body.status !== "string" || !TASK_STATUSES.includes(body.status))
+    ) {
+      return res.status(400).json({
+        message: "status todo, in_progress veya done olmalıdır."
+      });
+    }
+    const allowedFields = ["status", "title", "description"];
+    let hasUpdates = false;
+    allowedFields.forEach((field) => {
+      if (Object.prototype.hasOwnProperty.call(body, field)) {
+        task.set(field, body[field]);
+        hasUpdates = true;
+      }
+    });
+
+    if (Object.prototype.hasOwnProperty.call(body, "assignedTo")) {
+      if (body.assignedTo === null) {
+        task.assignedTo = undefined;
+      } else if (
+        typeof body.assignedTo !== "string" ||
+        !mongoose.isValidObjectId(body.assignedTo) ||
+        !isProjectMember(project, body.assignedTo)
+      ) {
+        return res.status(400).json({
+          message: "Görev yalnızca proje sahibi veya bir katılımcıya atanabilir."
+        });
+      } else {
+        task.assignedTo = body.assignedTo;
+      }
+      hasUpdates = true;
+    }
+
+    if (!hasUpdates) {
+      return res.status(400).json({
+        message: "Güncellenecek görev alanı sağlanmalıdır."
+      });
+    }
+
+    await project.save();
+    await project.populate([
+      { path: "tasks.assignedTo", select: "fullName username" },
+      { path: "tasks.createdBy", select: "fullName username" }
+    ]);
+    return res.status(200).json({
+      task: project.tasks.id(taskId)
+    });
+  } catch (error) {
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({ message: error.message });
+    }
+    return next(error);
+  }
+});
+
+app.delete("/api/projects/:id/tasks/:taskId", auth, async (req, res, next) => {
+  try {
+    const { id, taskId } = req.params;
+    if (!mongoose.isValidObjectId(id) || !mongoose.isValidObjectId(taskId)) {
+      return res.status(400).json({
+        message: "Geçersiz proje veya görev ID formatı."
+      });
+    }
+
+    const project = await Project.findById(id);
+    if (!project) {
+      return res.status(404).json({
+        message: "Proje veya Lab bulunamadı."
+      });
+    }
+
+    const task = project.tasks.id(taskId);
+    if (!task) {
+      return res.status(404).json({
+        message: "Görev bulunamadı."
+      });
+    }
+    if (!project.owner.equals(req.userId) && !task.createdBy.equals(req.userId)) {
+      return res.status(403).json({
+        message: "Yalnızca proje sahibi veya görevi oluşturan kişi silebilir."
+      });
+    }
+
+    project.tasks.pull(taskId);
+    await project.save();
+    return res.status(200).json({
+      message: "Görev silindi."
+    });
+  } catch (error) {
     return next(error);
   }
 });

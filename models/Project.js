@@ -58,6 +58,35 @@ const projectSchema = new mongoose.Schema(
         type: Date,
         default: Date.now
       }
+    }],
+    tasks: [{
+      title: {
+        type: String,
+        required: true,
+        trim: true
+      },
+      description: {
+        type: String,
+        default: ""
+      },
+      status: {
+        type: String,
+        enum: ["todo", "in_progress", "done"],
+        default: "todo"
+      },
+      assignedTo: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User"
+      },
+      createdBy: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "User",
+        required: true
+      },
+      createdAt: {
+        type: Date,
+        default: Date.now
+      }
     }]
   },
   { timestamps: true }
