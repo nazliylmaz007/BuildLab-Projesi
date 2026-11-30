@@ -2,6 +2,7 @@ require("dotenv").config();
 
 const express = require("express");
 const mongoose = require("mongoose");
+const compression = require("compression");
 const cors = require("cors");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
@@ -67,6 +68,37 @@ const avatarUpload = createImageUpload(avatarsDirectory);
 const postImageUpload = createImageUpload(postsDirectory);
 const projectCoverUpload = createImageUpload(projectsDirectory);
 
+function getPagination(query) {
+  const pageValue = query.page === undefined ? "1" : query.page;
+  const limitValue = query.limit === undefined ? "20" : query.limit;
+  if (
+    typeof pageValue !== "string" ||
+    !/^\d+$/.test(pageValue) ||
+    typeof limitValue !== "string" ||
+    !/^\d+$/.test(limitValue)
+  ) {
+    return null;
+  }
+
+  const page = Number(pageValue);
+  const requestedLimit = Number(limitValue);
+  const limit = Math.min(requestedLimit, 50);
+  const skip = (page - 1) * limit;
+  if (
+    !Number.isSafeInteger(page) ||
+    page < 1 ||
+    !Number.isSafeInteger(requestedLimit) ||
+    requestedLimit < 1 ||
+    !Number.isSafeInteger(skip) ||
+    !Number.isSafeInteger(skip + limit)
+  ) {
+    return null;
+  }
+
+  return { limit, skip };
+}
+
+app.use(compression());
 app.use(cors());
 app.use(express.json());
 app.use("/uploads", express.static(path.join(__dirname, "uploads")));
@@ -518,7 +550,7 @@ app.get("/api/users", async (req, res, next) => {
       ];
     }
 
-    const users = await User.find(filter).select("-password");
+    const users = await User.find(filter).select("-password").lean();
     return res.status(200).json(users);
   } catch (error) {
     return next(error);
@@ -717,6 +749,8 @@ app.get("/api/health", (req, res) => {
   res.status(databaseConnected ? 200 : 503).json({
     status: databaseConnected ? "healthy" : "degraded",
     database: databaseConnected ? "connected" : "disconnected",
+    uptime: process.uptime(),
+    memoryUsage: process.memoryUsage(),
     timestamp: new Date().toISOString()
   });
 });
@@ -903,7 +937,14 @@ app.post("/api/events/:id/register", auth, async (req, res, next) => {
 app.get("/api/posts", async (req, res, next) => {
   try {
     const { tag } = req.query;
+    const pagination = getPagination(req.query);
     const filter = {};
+
+    if (!pagination) {
+      return res.status(400).json({
+        message: "page pozitif bir tam sayı, limit ise 1 veya daha büyük bir tam sayı olmalıdır."
+      });
+    }
 
     if (tag !== undefined) {
       if (typeof tag !== "string" || !tag.trim()) {
@@ -916,8 +957,11 @@ app.get("/api/posts", async (req, res, next) => {
 
     const posts = await Post.find(filter)
       .sort({ createdAt: -1 })
+      .skip(pagination.skip)
+      .limit(pagination.limit)
       .populate("author", "fullName username role avatarUrl")
-      .populate("comments.user", "fullName username avatarUrl");
+      .populate("comments.user", "fullName username avatarUrl")
+      .lean();
 
     return res.status(200).json(posts);
   } catch (error) {
@@ -1086,7 +1130,14 @@ app.post("/api/posts/:id/comments", auth, async (req, res, next) => {
 app.get("/api/projects", async (req, res, next) => {
   try {
     const { type, tech } = req.query;
+    const pagination = getPagination(req.query);
     const filter = {};
+
+    if (!pagination) {
+      return res.status(400).json({
+        message: "page pozitif bir tam sayı, limit ise 1 veya daha büyük bir tam sayı olmalıdır."
+      });
+    }
 
     if (type !== undefined) {
       if (typeof type !== "string" || !["project", "lab"].includes(type)) {
@@ -1108,8 +1159,11 @@ app.get("/api/projects", async (req, res, next) => {
 
     const projects = await Project.find(filter)
       .sort({ createdAt: -1 })
+      .skip(pagination.skip)
+      .limit(pagination.limit)
       .populate("owner", "fullName username role avatarUrl")
-      .populate("collaborators", "fullName username role avatarUrl");
+      .populate("collaborators", "fullName username role avatarUrl")
+      .lean();
 
     return res.status(200).json(projects);
   } catch (error) {
@@ -1862,6 +1916,13 @@ app.get("/api/feed/home", auth, async (req, res, next) => {
 app.get("/api/feed/explore", async (req, res, next) => {
   try {
     const { topic, search } = req.query;
+    const pagination = getPagination(req.query);
+    if (!pagination) {
+      return res.status(400).json({
+        message: "page pozitif bir tam sayı, limit ise 1 veya daha büyük bir tam sayı olmalıdır."
+      });
+    }
+
     if (
       topic !== undefined &&
       (typeof topic !== "string" || !topic.trim())
@@ -1918,17 +1979,55 @@ app.get("/api/feed/explore", async (req, res, next) => {
     const postFilter = postCriteria.length
       ? { $and: postCriteria }
       : {};
+    const candidateLimit = pagination.skip + pagination.limit;
     const [projects, posts] = await Promise.all([
-      Project.find(projectFilter)
-        .populate("owner", "fullName username role avatarUrl")
-        .populate("collaborators", "fullName username role avatarUrl"),
-      Post.find(postFilter)
-        .populate("author", "fullName username role avatarUrl")
-        .populate("comments.user", "fullName username avatarUrl")
+      Project.aggregate([
+        { $match: projectFilter },
+        {
+          $addFields: {
+            engagement: {
+              $add: [
+                { $size: { $ifNull: ["$likes", []] } },
+                { $size: { $ifNull: ["$comments", []] } },
+                { $size: { $ifNull: ["$collaborators", []] } }
+              ]
+            }
+          }
+        },
+        { $sort: { engagement: -1, createdAt: -1, _id: 1 } },
+        { $limit: candidateLimit },
+        { $project: { engagement: 0 } }
+      ]),
+      Post.aggregate([
+        { $match: postFilter },
+        {
+          $addFields: {
+            engagement: {
+              $add: [
+                { $size: { $ifNull: ["$likes", []] } },
+                { $size: { $ifNull: ["$comments", []] } }
+              ]
+            }
+          }
+        },
+        { $sort: { engagement: -1, createdAt: -1, _id: 1 } },
+        { $limit: candidateLimit },
+        { $project: { engagement: 0 } }
+      ])
+    ]);
+    const [populatedProjects, populatedPosts] = await Promise.all([
+      Project.populate(projects, [
+        { path: "owner", select: "fullName username role avatarUrl" },
+        { path: "collaborators", select: "fullName username role avatarUrl" }
+      ]),
+      Post.populate(posts, [
+        { path: "author", select: "fullName username role avatarUrl" },
+        { path: "comments.user", select: "fullName username avatarUrl" }
+      ])
     ]);
 
     const popularItems = [
-      ...projects.map((project) => ({
+      ...populatedProjects.map((project) => ({
         type: project.type,
         engagement: project.likes.length +
           project.comments.length +
@@ -1936,7 +2035,7 @@ app.get("/api/feed/explore", async (req, res, next) => {
         createdAt: project.createdAt,
         item: project
       })),
-      ...posts.map((post) => ({
+      ...populatedPosts.map((post) => ({
         type: "post",
         engagement: post.likes.length + post.comments.length,
         createdAt: post.createdAt,
@@ -1944,8 +2043,9 @@ app.get("/api/feed/explore", async (req, res, next) => {
       }))
     ].sort((a, b) => (
       b.engagement - a.engagement ||
-      new Date(b.createdAt) - new Date(a.createdAt)
-    ));
+      new Date(b.createdAt) - new Date(a.createdAt) ||
+      String(a.item._id).localeCompare(String(b.item._id))
+    )).slice(pagination.skip, candidateLimit);
 
     return res.status(200).json(popularItems);
   } catch (error) {
@@ -2131,7 +2231,10 @@ async function startServer() {
     throw new Error("MONGODB_URI .env dosyasinda gecerli bir MongoDB Atlas baglanti adresi olmali.");
   }
 
-  await mongoose.connect(process.env.MONGODB_URI);
+  await mongoose.connect(process.env.MONGODB_URI, {
+    maxPoolSize: 50,
+    serverSelectionTimeoutMS: 5000
+  });
   app.listen(PORT, () => {
     console.log(`Kodetrix API ${PORT} portunda calisiyor.`);
   });
