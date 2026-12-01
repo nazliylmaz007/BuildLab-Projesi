@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Kariyer Sayfası ve Kod Etkinliği</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <main class="container">
+    <section id="loading-state" class="state-box hidden">
+      <p>İçerik yükleniyor, lütfen bekleyin...</p>
+    </section>
+
+    <section id="empty-state" class="state-box hidden">
+      <h2>Veri Bulunamadı</h2>
+      <p>Gösterilecek kariyer veya kod etkinliği verisi bulunamadı.</p>
+    </section>
+
+    <section id="error-state" class="state-box hidden">
+      <h2>Bir Hata Oluştu</h2>
+      <p>Kariyer içeriği yüklenirken beklenmeyen bir hata oluştu.</p>
+    </section>
+
+    <div id="content-state" class="hidden">
+      <section class="card career-section">
+        <span class="badge">Kariyer Rehberi</span>
+        <h1 id="role-title">Backend Developer</h1>
+        <p id="role-description" class="description">
+          Sunucu tarafı mantığını, API'leri, veritabanı işlemlerini ve güvenli servis mimarilerini kuran uzmanlık alanıdır.
+        </p>
+
+        <div class="details-grid">
+          <div>
+            <h3>Görevler</h3>
+            <ul id="tasks-list">
+              <li>RESTful API uçları tasarlamak ve geliştirmek</li>
+              <li>Veritabanı şemalarını oluşturmak ve sorguları optimize etmek</li>
+            </ul>
+          </div>
+          <div>
+            <h3>Beceriler</h3>
+            <div id="skills-list" class="tags">
+              <span class="tag">Java</span>
+              <span class="tag">SQL</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card code-section">
+        <h2>Kod Etkinliği</h2>
+        <p id="challenge-instruction" class="instruction">
+          Örnek kodu inceleyip ÇALIŞTIR butonuna basarak geçici çıktıyı gör.
+        </p>
+
+        <div class="editor-header">
+          <span>Kodunuz</span>
+          <span class="lang-tag">Backend / Java</span>
+        </div>
+
+        <textarea id="code-editor" rows="9" spellcheck="false"></textarea>
+
+        <div class="actions">
+          <button id="run-btn" type="button">ÇALIŞTIR</button>
+        </div>
+
+        <div class="result-box">
+          <div class="result-header">Sonuç</div>
+          <pre id="result-output">Henüz kod çalıştırılmadı.</pre>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
