@@ -3,77 +3,118 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kariyer Sayfası ve Kod Etkinliği</title>
-  <link rel="stylesheet" href="styles.css" />
+  <title>Java Sandbox | Yaş Hesaplayıcı</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', sans-serif; }
+    body { background: #0f172a; color: #f8fafc; padding: 24px; display: flex; justify-content: center; }
+    .container { width: 100%; max-width: 900px; background: #1e293b; border-radius: 12px; padding: 24px; border: 1px solid #334155; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 1px solid #334155; padding-bottom: 12px; }
+    .badge { background: #0284c7; color: #fff; padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+    .desc { color: #cbd5e1; font-size: 14px; margin-bottom: 16px; line-height: 1.5; }
+    textarea { width: 100%; height: 240px; background: #020617; color: #38bdf8; border: 1px solid #334155; border-radius: 8px; padding: 14px; font-family: 'Consolas', monospace; font-size: 14px; line-height: 1.5; resize: vertical; }
+    .actions { display: flex; gap: 12px; margin-top: 14px; }
+    button { padding: 10px 20px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; transition: 0.2s; }
+    .btn-run { background: #22c55e; color: #052e16; }
+    .btn-run:hover { background: #16a34a; color: #fff; }
+    .btn-run:disabled { background: #475569; color: #94a3b8; cursor: not-allowed; }
+    .btn-reset { background: #334155; color: #e2e8f0; }
+    .btn-reset:hover { background: #475569; }
+    .output-box { margin-top: 18px; background: #020617; border: 1px solid #334155; border-radius: 8px; padding: 14px; }
+    .output-title { font-size: 12px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; display: flex; justify-content: space-between; }
+    pre { font-family: 'Consolas', monospace; font-size: 14px; white-space: pre-wrap; color: #e2e8f0; }
+    .error-text { color: #f87171; }
+    .success-text { color: #4ade80; }
+  </style>
 </head>
 <body>
-  <main class="container">
-    <section id="loading-state" class="state-box hidden">
-      <p>İçerik yükleniyor, lütfen bekleyin...</p>
-    </section>
-
-    <section id="empty-state" class="state-box hidden">
-      <h2>Veri Bulunamadı</h2>
-      <p>Gösterilecek kariyer veya kod etkinliği verisi bulunamadı.</p>
-    </section>
-
-    <section id="error-state" class="state-box hidden">
-      <h2>Bir Hata Oluştu</h2>
-      <p>Kariyer içeriği yüklenirken beklenmeyen bir hata oluştu.</p>
-    </section>
-
-    <div id="content-state" class="hidden">
-      <section class="card career-section">
-        <span class="badge">Kariyer Rehberi</span>
-        <h1 id="role-title">Backend Developer</h1>
-        <p id="role-description" class="description">
-          Sunucu tarafı mantığını, API'leri, veritabanı işlemlerini ve güvenli servis mimarilerini kuran uzmanlık alanıdır.
-        </p>
-
-        <div class="details-grid">
-          <div>
-            <h3>Görevler</h3>
-            <ul id="tasks-list">
-              <li>RESTful API uçları tasarlamak ve geliştirmek</li>
-              <li>Veritabanı şemalarını oluşturmak ve sorguları optimize etmek</li>
-            </ul>
-          </div>
-          <div>
-            <h3>Beceriler</h3>
-            <div id="skills-list" class="tags">
-              <span class="tag">Java</span>
-              <span class="tag">SQL</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section class="card code-section">
-        <h2>Kod Etkinliği</h2>
-        <p id="challenge-instruction" class="instruction">
-          Örnek kodu inceleyip ÇALIŞTIR butonuna basarak geçici çıktıyı gör.
-        </p>
-
-        <div class="editor-header">
-          <span>Kodunuz</span>
-          <span class="lang-tag">Backend / Java</span>
-        </div>
-
-        <textarea id="code-editor" rows="9" spellcheck="false"></textarea>
-
-        <div class="actions">
-          <button id="run-btn" type="button">ÇALIŞTIR</button>
-        </div>
-
-        <div class="result-box">
-          <div class="result-header">Sonuç</div>
-          <pre id="result-output">Henüz kod çalıştırılmadı.</pre>
-        </div>
-      </section>
+  <div class="container">
+    <div class="header">
+      <div>
+        <h2>Etkinlik: Yaş Hesaplayıcı</h2>
+        <small style="color:#94a3b8;">Güvenli Java Sandbox Ortamı (64MB RAM | 3sn Zaman Aşımı)</small>
+      </div>
+      <span class="badge">ID: backend-java-age-001</span>
     </div>
-  </main>
 
-  <script src="data.js"></script>
-  <script src="app.js"></script>
+    <p class="desc">
+      <strong>Görev:</strong> Aşağıdaki başlangıç kodunda doğum yılını güncelleyerek veya kendi yaş hesaplama mantığını yazarak <strong>Kodu Çalıştır</strong> butonuna bas. Kod izole sunucuda derlenip çalıştırılacaktır.
+    </p>
+
+    <textarea id="codeEditor">public class Main {
+    public static void main(String[] args) {
+        int dogumYili = 2007;
+        int mevcutYil = 2026;
+        int yas = mevcutYil - dogumYili;
+
+        System.out.println("Dogum Yili: " + dogumYili);
+        System.out.println("Hesaplanan Yas: " + yas);
+    }
+}</textarea>
+
+    <div class="actions">
+      <button id="runBtn" class="btn-run" onclick="runCode()">▶️ Kodu Çalıştır</button>
+      <button class="btn-reset" onclick="resetCode()">↺ Sıfırla</button>
+    </div>
+
+    <div class="output-box">
+      <div class="output-title">
+        <span>Konsol Çıktısı</span>
+        <span id="statusBadge">Hazır</span>
+      </div>
+      <pre id="consoleOutput">Çıktıyı görmek için "Kodu Çalıştır" butonuna basın...</pre>
+    </div>
+  </div>
+
+  <script>
+    const defaultCode = document.getElementById('codeEditor').value;
+
+    function resetCode() {
+      document.getElementById('codeEditor').value = defaultCode;
+      document.getElementById('consoleOutput').className = '';
+      document.getElementById('consoleOutput').textContent = 'Kod sıfırlandı. Çalıştırmaya hazır.';
+      document.getElementById('statusBadge').textContent = 'Hazır';
+    }
+
+    async function runCode() {
+      const code = document.getElementById('codeEditor').value;
+      const runBtn = document.getElementById('runBtn');
+      const outputEl = document.getElementById('consoleOutput');
+      const statusBadge = document.getElementById('statusBadge');
+
+      runBtn.disabled = true;
+      statusBadge.textContent = 'Sandbox içinde derleniyor...';
+      outputEl.className = '';
+      outputEl.textContent = 'Lütfen bekleyin, izole konteyner hazırlanıyor...';
+
+      try {
+        const response = await fetch('http://localhost:8080/run', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            activityId: 'backend-java-age-001',
+            code: code
+          })
+        });
+
+        const data = await response.json();
+
+        if (data.success) {
+          statusBadge.textContent = 'Başarılı (Exit Code: 0)';
+          outputEl.className = 'success-text';
+          outputEl.textContent = data.output || '(Program çıktı üretmeden tamamlandı)';
+        } else {
+          statusBadge.textContent = 'Hata / Güvenlik Engeli';
+          outputEl.className = 'error-text';
+          outputEl.textContent = data.error || 'Bilinmeyen bir hata oluştu.';
+        }
+      } catch (err) {
+        statusBadge.textContent = 'Bağlantı Hatası';
+        outputEl.className = 'error-text';
+        outputEl.textContent = 'Sandbox sunucusuna ulaşılamadı! VS Code terminalinde "java SandboxServer.java" komutunun çalıştığından emin olun.';
+      } finally {
+        runBtn.disabled = false;
+      }
+    }
+  </script>
 </body>
 </html>
