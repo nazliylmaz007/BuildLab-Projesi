@@ -1,5 +1,6 @@
 {
   "hosting": {
+    "site": "kariyer-app-d5a6f",
     "public": "build/web",
     "ignore": [
       "firebase.json",
