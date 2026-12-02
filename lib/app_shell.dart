@@ -37,6 +37,8 @@ class _AppShellState extends State<AppShell> {
   int _tab = 0;
   final _feedKey = GlobalKey<_FeedPageState>();
   bool _dark = false;
+  bool _highContrast = false;
+  String _colorBlindMode = 'none';
 
   Future<void> _push(Widget page) async {
     await Navigator.of(context)
@@ -56,17 +58,38 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    final accessibilitySeed = switch (_colorBlindMode) {
+      'protanopia' || 'deuteranopia' => const Color(0xFF0072B2),
+      'tritanopia' => const Color(0xFFD55E00),
+      _ => _blue,
+    };
+    final brightness = _dark ? Brightness.dark : Brightness.light;
+    final colorScheme = ColorScheme.fromSeed(
+      seedColor: accessibilitySeed,
+      brightness: brightness,
+    );
+    final accessibleColorScheme = _highContrast
+        ? colorScheme.copyWith(
+            primary: _dark ? Colors.white : Colors.black,
+            onPrimary: _dark ? Colors.black : Colors.white,
+            surface: _dark ? Colors.black : Colors.white,
+            onSurface: _dark ? Colors.white : Colors.black,
+            outline: _dark ? Colors.white : Colors.black,
+          )
+        : colorScheme;
     final theme = _dark
         ? ThemeData.dark(useMaterial3: true).copyWith(
-            colorScheme: ColorScheme.fromSeed(
-              seedColor: _blue,
-              brightness: Brightness.dark,
-            ),
+            scaffoldBackgroundColor: _highContrast
+                ? Colors.black
+                : const Color(0xFF121212),
+            colorScheme: accessibleColorScheme,
           )
         : ThemeData(
             useMaterial3: true,
-            scaffoldBackgroundColor: const Color(0xFFF8FAFC),
-            colorScheme: ColorScheme.fromSeed(seedColor: _blue),
+            scaffoldBackgroundColor: _highContrast
+                ? Colors.white
+                : const Color(0xFFF8FAFC),
+            colorScheme: accessibleColorScheme,
           );
     final pages = <Widget>[
       FeedPage(key: _feedKey, onCompose: _compose),
@@ -76,8 +99,17 @@ class _AppShellState extends State<AppShell> {
       ProfilePage(
         onSettings: () => _push(
           SettingsPage(
+            dark: _dark,
+            highContrast: _highContrast,
+            colorBlindMode: _colorBlindMode,
             onThemeChanged: (value) {
               setState(() => _dark = value);
+            },
+            onHighContrastChanged: (value) {
+              setState(() => _highContrast = value);
+            },
+            onColorBlindModeChanged: (value) {
+              setState(() => _colorBlindMode = value);
             },
           ),
         ),
@@ -221,7 +253,12 @@ class _FeedPageState extends State<FeedPage> {
       return;
     }
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Beğenmek için hesabına giriş yap.')),
+      );
+      return;
+    }
     try {
       final token = await user.getIdToken();
       if (token == null) {
@@ -303,17 +340,23 @@ class _FeedPageState extends State<FeedPage> {
                       liked: _liked.contains(_postId(rows[i], i)),
                       likeCount: _likeCounts[_string(rows[i]['_id'], '')],
                       onLike: () => _toggleLike(rows[i], i),
-                      onOpen: () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => PostDetailPage(
-                            post: rows[i],
-                            initialLiked: _liked.contains(_postId(rows[i], i)),
-                            initialLikeCount:
-                                _likeCounts[_string(rows[i]['_id'], '')],
+                      onOpen: () {
+                        Navigator.push<void>(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => PostDetailPage(
+                              post: rows[i],
+                              initialLiked: _liked.contains(
+                                _postId(rows[i], i),
+                              ),
+                              initialLikeCount:
+                                  _likeCounts[_string(rows[i]['_id'], '')],
+                            ),
                           ),
-                        ),
-                      ),
+                        ).whenComplete(() {
+                          if (mounted) reload();
+                        });
+                      },
                     ),
                 ],
               ),
@@ -943,7 +986,11 @@ class _ProjectsPageState extends State<ProjectsPage> {
                           CircleAvatar(
                             radius: 17,
                             backgroundColor: Color(0xFF414141),
-                            child: Icon(Icons.code, color: Colors.white, size: 21),
+                            child: Icon(
+                              Icons.code,
+                              color: Colors.white,
+                              size: 21,
+                            ),
                           ),
                           SizedBox(width: 12),
                           Column(
@@ -1188,9 +1235,15 @@ class _ProjectFormState extends State<_ProjectForm> {
             final value = link.trim();
             if (value.isEmpty) continue;
             final uri = Uri.tryParse(value);
-            if (uri == null || !uri.hasScheme || !['http', 'https'].contains(uri.scheme)) {
+            if (uri == null ||
+                !uri.hasScheme ||
+                !['http', 'https'].contains(uri.scheme)) {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Bağlantıları https:// ile başlayan tam adres olarak yaz.')),
+                const SnackBar(
+                  content: Text(
+                    'Bağlantıları https:// ile başlayan tam adres olarak yaz.',
+                  ),
+                ),
               );
               return;
             }
@@ -1472,7 +1525,18 @@ class _PostDetailPageState extends State<PostDetailPage> {
   Future<void> _toggleLike() async {
     final postId = _string(widget.post['_id'], '');
     final user = FirebaseAuth.instance.currentUser;
-    if (postId.isEmpty || user == null) return;
+    if (postId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Örnek gönderilerde beğeni kaydedilmez.')),
+      );
+      return;
+    }
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Beğenmek için hesabına giriş yap.')),
+      );
+      return;
+    }
     try {
       final token = await user.getIdToken();
       if (token == null) {
@@ -1487,11 +1551,13 @@ class _PostDetailPageState extends State<PostDetailPage> {
         _liked = result['liked'] == true;
         _likeCount = (result['likesCount'] as num?)?.toInt() ?? _likeCount;
       });
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Beğeni kaydedilemedi. Tekrar dene.')),
-      );
+      final message = error is KariyerApiException
+          ? error.message
+          : 'Beğeni kaydedilemedi. Tekrar dene.';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -1499,7 +1565,24 @@ class _PostDetailPageState extends State<PostDetailPage> {
     final text = _comment.text.trim();
     final postId = _string(widget.post['_id'], '');
     final user = FirebaseAuth.instance.currentUser;
-    if (text.isEmpty || postId.isEmpty || user == null) return;
+    if (text.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Göndermeden önce bir yorum yaz.')),
+      );
+      return;
+    }
+    if (postId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Örnek gönderilere yorum kaydedilmez.')),
+      );
+      return;
+    }
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Yorum yapmak için hesabına giriş yap.')),
+      );
+      return;
+    }
     setState(() => _sendingComment = true);
     try {
       final token = await user.getIdToken();
@@ -2102,15 +2185,45 @@ class NotificationsPage extends StatelessWidget {
 }
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.onThemeChanged});
+  const SettingsPage({
+    super.key,
+    required this.dark,
+    required this.highContrast,
+    required this.colorBlindMode,
+    required this.onThemeChanged,
+    required this.onHighContrastChanged,
+    required this.onColorBlindModeChanged,
+  });
+  final bool dark;
+  final bool highContrast;
+  final String colorBlindMode;
   final ValueChanged<bool> onThemeChanged;
+  final ValueChanged<bool> onHighContrastChanged;
+  final ValueChanged<String> onColorBlindModeChanged;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  bool _dark = false;
+  late bool _dark = widget.dark;
+  late bool _highContrast = widget.highContrast;
+  late String _colorBlindMode = widget.colorBlindMode;
   bool _notifications = true;
+
+  void _setTheme(bool value) {
+    setState(() => _dark = value);
+    widget.onThemeChanged(value);
+  }
+
+  void _setHighContrast(bool value) {
+    setState(() => _highContrast = value);
+    widget.onHighContrastChanged(value);
+  }
+
+  void _setColorBlindMode(String value) {
+    setState(() => _colorBlindMode = value);
+    widget.onColorBlindModeChanged(value);
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -2140,17 +2253,23 @@ class _SettingsPageState extends State<SettingsPage> {
           secondary: const Icon(Icons.palette_outlined),
           title: const Text('Tema (Açık/Koyu)'),
           value: _dark,
-          onChanged: (value) {
-            setState(() => _dark = value);
-            widget.onThemeChanged(value);
-          },
+          onChanged: _setTheme,
         ),
         _SettingsTile(
           icon: Icons.accessibility_new,
           title: 'Erişilebilirlik',
-          onTap: () => _showInfo(
+          onTap: () => Navigator.push<void>(
             context,
-            'Yazı boyutu ve yüksek kontrast seçenekleri burada düzenlenecek.',
+            MaterialPageRoute<void>(
+              builder: (_) => AccessibilitySettingsPage(
+                dark: _dark,
+                highContrast: _highContrast,
+                colorBlindMode: _colorBlindMode,
+                onThemeChanged: _setTheme,
+                onHighContrastChanged: _setHighContrast,
+                onColorBlindModeChanged: _setColorBlindMode,
+              ),
+            ),
           ),
         ),
         const _SectionLabel('TERCİHLER'),
@@ -2184,6 +2303,158 @@ class _SettingsPageState extends State<SettingsPage> {
               Navigator.of(context).popUntil((route) => route.isFirst);
             }
           },
+        ),
+      ],
+    ),
+  );
+}
+
+class AccessibilitySettingsPage extends StatefulWidget {
+  const AccessibilitySettingsPage({
+    super.key,
+    required this.dark,
+    required this.highContrast,
+    required this.colorBlindMode,
+    required this.onThemeChanged,
+    required this.onHighContrastChanged,
+    required this.onColorBlindModeChanged,
+  });
+
+  final bool dark;
+  final bool highContrast;
+  final String colorBlindMode;
+  final ValueChanged<bool> onThemeChanged;
+  final ValueChanged<bool> onHighContrastChanged;
+  final ValueChanged<String> onColorBlindModeChanged;
+
+  @override
+  State<AccessibilitySettingsPage> createState() =>
+      _AccessibilitySettingsPageState();
+}
+
+class _AccessibilitySettingsPageState extends State<AccessibilitySettingsPage> {
+  late bool _dark = widget.dark;
+  late bool _highContrast = widget.highContrast;
+  late String _colorBlindMode = widget.colorBlindMode;
+
+  void _setTheme(bool dark) {
+    setState(() => _dark = dark);
+    widget.onThemeChanged(dark);
+  }
+
+  void _toggleHighContrast() {
+    final value = !_highContrast;
+    setState(() => _highContrast = value);
+    widget.onHighContrastChanged(value);
+  }
+
+  void _setColorBlindMode(String mode) {
+    final value = _colorBlindMode == mode ? 'none' : mode;
+    setState(() => _colorBlindMode = value);
+    widget.onColorBlindModeChanged(value);
+  }
+
+  Widget _option({
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final contrast = _highContrast;
+    final outline = contrast
+        ? (_dark ? Colors.white : Colors.black)
+        : const Color(0xFF909090);
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: Row(
+            children: [
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: selected ? scheme.primary : Colors.transparent,
+                  border: Border.all(
+                    color: selected ? scheme.primary : outline,
+                    width: selected ? 2 : 1,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 22),
+              Expanded(
+                child: Container(
+                  height: 31,
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.symmetric(horizontal: 13),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).scaffoldBackgroundColor,
+                    border: Border.all(color: outline),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      color: scheme.primary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Tema Ayarları')),
+    body: ListView(
+      padding: const EdgeInsets.only(top: 21, bottom: 24),
+      children: [
+        _option(
+          label: 'Açık Tema',
+          selected: !_dark,
+          onTap: () => _setTheme(false),
+        ),
+        const SizedBox(height: 17),
+        _option(
+          label: 'Koyu Tema',
+          selected: _dark,
+          onTap: () => _setTheme(true),
+        ),
+        const SizedBox(height: 14),
+        _option(
+          label: 'Yüksek Kontrast',
+          selected: _highContrast,
+          onTap: _toggleHighContrast,
+        ),
+        const SizedBox(height: 17),
+        _option(
+          label: 'Deuteranopia için optimize edilmiş',
+          selected: _colorBlindMode == 'deuteranopia',
+          onTap: () => _setColorBlindMode('deuteranopia'),
+        ),
+        const SizedBox(height: 17),
+        _option(
+          label: 'Tritanopia için optimize edilmiş',
+          selected: _colorBlindMode == 'tritanopia',
+          onTap: () => _setColorBlindMode('tritanopia'),
+        ),
+        const SizedBox(height: 17),
+        _option(
+          label: 'Protanopia için optimize edilmiş',
+          selected: _colorBlindMode == 'protanopia',
+          onTap: () => _setColorBlindMode('protanopia'),
         ),
       ],
     ),
@@ -2551,9 +2822,8 @@ class _GithubConnectPageState extends State<GithubConnectPage> {
       final auth = FirebaseAuth.instance;
       final user = auth.currentUser;
       final provider = GithubAuthProvider();
-      final alreadyLinked = user?.providerData.any(
-            (item) => item.providerId == 'github.com',
-          ) ??
+      final alreadyLinked =
+          user?.providerData.any((item) => item.providerId == 'github.com') ??
           false;
       if (!_githubMode) {
         if (!mounted) return;
@@ -2584,13 +2854,11 @@ class _GithubConnectPageState extends State<GithubConnectPage> {
         'operation-not-allowed' =>
           'GitHub girişi Firebase ayarlarında etkin değil.',
         'provider-already-linked' => 'GitHub hesabın zaten bağlı.',
-        'account-exists-with-different-credential' =>
-          'Bu GitHub hesabının e-postası başka bir giriş yönteminde kullanılıyor.',
+        'account-exists-with-different-credential' => 'Bu GitHub hesabının e-postası başka bir giriş yönteminde kullanılıyor.',
         _ => error.message ?? 'GitHub bağlantısı kurulamadı.',
       };
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -2719,10 +2987,8 @@ class _DetailSheet extends StatelessWidget {
 
   Future<void> _openLink(BuildContext context, String url) async {
     try {
-      await const MethodChannel('buildlab/files').invokeMethod<bool>(
-        'openUrl',
-        {'url': url},
-      );
+      await const MethodChannel('buildlab/files')
+          .invokeMethod<bool>('openUrl', {'url': url});
     } on PlatformException catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
