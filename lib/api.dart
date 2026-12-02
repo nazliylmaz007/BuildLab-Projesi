@@ -1,0 +1,260 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
+
+class KariyerApi {
+  KariyerApi._();
+
+  static const _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
+
+  static String get baseUrl {
+    if (_configuredBaseUrl.isNotEmpty) return _configuredBaseUrl;
+    if (kIsWeb) return Uri.base.origin;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      return 'http://10.0.2.2:5000';
+    }
+    return 'http://localhost:5000';
+  }
+
+  static Future<List<Map<String, dynamic>>> careers() async {
+    final response = await _request('GET', '/api/careers');
+    if (response is! List) {
+      throw const KariyerApiException(
+        'Sunucu kariyer listesini beklenen biçimde döndürmedi.',
+      );
+    }
+    return response.whereType<Map<String, dynamic>>().toList();
+  }
+
+  static Future<Map<String, dynamic>> career(String idOrSlug) async {
+    final response = await _request(
+      'GET',
+      '/api/careers/${Uri.encodeComponent(idOrSlug)}',
+    );
+    if (response is! Map<String, dynamic>) {
+      throw const KariyerApiException(
+        'Sunucu kariyer bilgisini beklenen biçimde döndürmedi.',
+      );
+    }
+    return response;
+  }
+
+  static Future<List<Map<String, dynamic>>> records(String path) async {
+    final response = await _request('GET', path);
+    if (response is! List) {
+      throw const KariyerApiException(
+        'Sunucu listeyi beklenen biçimde döndürmedi.',
+      );
+    }
+    return response.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  static Future<Map<String, dynamic>> createPost({
+    required String idToken,
+    required String content,
+    Uint8List? imageBytes,
+    String? imageName,
+    String? imageMimeType,
+    List<Map<String, dynamic>> attachments = const [],
+  }) async {
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse(baseUrl).resolve('/api/posts'),
+    )..headers['Authorization'] = 'Bearer $idToken';
+    request.fields['content'] = content;
+    if (imageBytes != null) {
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'image',
+          imageBytes,
+          filename: imageName ?? 'photo.jpg',
+          contentType: MediaType.parse(imageMimeType ?? 'image/jpeg'),
+        ),
+      );
+    }
+    for (final attachment in attachments) {
+      final bytes = attachment['bytes'];
+      if (bytes is! Uint8List) continue;
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'attachments',
+          bytes,
+          filename: attachment['name']?.toString() ?? 'belge.pdf',
+          contentType: MediaType.parse(
+            attachment['mimeType']?.toString() ?? 'application/pdf',
+          ),
+        ),
+      );
+    }
+
+    final streamedResponse = await request.send().timeout(
+      const Duration(seconds: 45),
+    );
+    final responseText = await streamedResponse.stream.bytesToString();
+    final decoded = responseText.isEmpty ? null : jsonDecode(responseText);
+    if (streamedResponse.statusCode < 200 ||
+        streamedResponse.statusCode >= 300) {
+      final message = decoded is Map<String, dynamic>
+          ? (decoded['message'] ?? 'Gönderi kaydedilemedi.')
+          : 'Gönderi kaydedilemedi.';
+      throw KariyerApiException(message.toString());
+    }
+    if (decoded is! Map<String, dynamic>) {
+      throw const KariyerApiException(
+        'Sunucu gönderiyi beklenen biçimde döndürmedi.',
+      );
+    }
+    return decoded;
+  }
+
+  static Future<Map<String, dynamic>> createProject({
+    required String idToken,
+    required String title,
+    required String description,
+    required List<String> techStack,
+    String repoUrl = '',
+    String liveUrl = '',
+  }) async {
+    final response = await _request(
+      'POST',
+      '/api/projects',
+      idToken: idToken,
+      body: {
+        'title': title,
+        'description': description,
+        'techStack': techStack,
+        'repoUrl': repoUrl,
+        'liveUrl': liveUrl,
+      },
+    );
+    if (response is! Map<String, dynamic>) {
+      throw const KariyerApiException(
+        'Sunucu projeyi beklenen biçimde döndürmedi.',
+      );
+    }
+    return response;
+  }
+
+  static Future<Map<String, dynamic>> togglePostLike({
+    required String idToken,
+    required String postId,
+  }) async {
+    final response = await _request(
+      'POST',
+      '/api/posts/${Uri.encodeComponent(postId)}/like',
+      idToken: idToken,
+      body: const {},
+    );
+    if (response is! Map<String, dynamic>) {
+      throw const KariyerApiException('Beğeni kaydedilemedi.');
+    }
+    return response;
+  }
+
+  static Future<Map<String, dynamic>> addPostComment({
+    required String idToken,
+    required String postId,
+    required String text,
+  }) async {
+    final response = await _request(
+      'POST',
+      '/api/posts/${Uri.encodeComponent(postId)}/comments',
+      idToken: idToken,
+      body: {'text': text},
+    );
+    if (response is! Map<String, dynamic>) {
+      throw const KariyerApiException('Yorum kaydedilemedi.');
+    }
+    return response;
+  }
+
+  static Future<Map<String, dynamic>> runCode({
+    required String language,
+    required String code,
+    String stdin = '',
+  }) async {
+    final response = await _request(
+      'POST',
+      '/api/code/run',
+      body: {'language': language, 'code': code, 'stdin': stdin},
+      timeout: const Duration(seconds: 75),
+    );
+    if (response is! Map<String, dynamic>) {
+      throw const KariyerApiException(
+        'Sunucu kod sonucunu beklenen biçimde döndürmedi.',
+      );
+    }
+    return response;
+  }
+
+  static Future<List<Map<String, dynamic>>> codeLanguages() async {
+    final response = await _request('GET', '/api/code/languages');
+    if (response is! List) {
+      throw const KariyerApiException('Kod dilleri listesi alınamadı.');
+    }
+    return response.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  static Future<dynamic> _request(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    String? idToken,
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final client = http.Client();
+    try {
+      final request = http.Request(
+        method,
+        Uri.parse(baseUrl).resolve(path),
+      );
+      request.headers['Content-Type'] = 'application/json';
+      if (idToken != null) {
+        request.headers['Authorization'] = 'Bearer $idToken';
+      }
+      if (body != null) request.body = jsonEncode(body);
+      final streamedResponse = await client
+          .send(request)
+          .timeout(const Duration(seconds: 10));
+      final response = await http.Response.fromStream(streamedResponse)
+          .timeout(timeout);
+      final text = response.body;
+      final decoded = text.isEmpty ? null : jsonDecode(text);
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final message = decoded is Map<String, dynamic>
+            ? (decoded['message'] ??
+                  decoded['error'] ??
+                  'Sunucu isteği tamamlayamadı.')
+            : 'Sunucu isteği tamamlayamadı.';
+        throw KariyerApiException('$message (${response.statusCode})');
+      }
+      return decoded;
+    } on KariyerApiException {
+      rethrow;
+    } on http.ClientException {
+      throw KariyerApiException(
+        'Sunucuya bağlanılamadı. API adresini ve sunucunun açık olduğunu kontrol et: $baseUrl',
+      );
+    } on TimeoutException {
+      throw KariyerApiException('Sunucu yanıt vermedi. Daha sonra tekrar dene.');
+    } on FormatException {
+      throw KariyerApiException('Sunucu geçerli JSON yanıtı döndürmedi.');
+    } catch (error) {
+      throw KariyerApiException('İstek tamamlanamadı: $error');
+    } finally {
+      client.close();
+    }
+  }
+}
+
+class KariyerApiException implements Exception {
+  const KariyerApiException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}

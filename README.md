@@ -2,6 +2,8 @@
 
 Node.js, Express ve Mongoose ile hazırlanmış; kariyer alanlarını ve bu alanlara bağlı kod etkinliklerini sunan REST API.
 
+> **Uygulama durumu:** Bu depodaki sunucu şu anda `GET /api/health`, `GET /api/careers`, `GET /api/careers/:idOrSlug` uçlarını ve çalıştırıcı bağlı değilken açıkça `503` döndüren `POST /api/code/run` uç noktasını içerir. Aşağıdaki diğer uç noktalar bu ilk sürümde henüz sunucuya eklenmemiştir.
+
 ## Gereksinimler
 
 - Node.js ve npm
@@ -53,6 +55,19 @@ npm run dev
 ```
 
 Sunucu varsayılan olarak `http://localhost:5000` adresinde çalışır. `PORT` değişkeniyle port değiştirilebilir. API yanıtları JSON biçimindedir ve CORS etkinleştirilmiştir.
+
+## Flutter uygulamasını çalıştırma
+
+Flutter uygulaması kariyer listesini ve ayrıntılarını bu API'den yükler. Önce Node sunucusunu ve MongoDB bağlantısını başlatın. Ardından proje klasöründe:
+
+```powershell
+flutter pub get
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:5000
+```
+
+`10.0.2.2`, Android emülatöründen geliştirici bilgisayarındaki `localhost` adresine ulaşmak için kullanılır. Gerçek Android telefonda `API_BASE_URL` değerini bilgisayarın yerel ağ adresiyle değiştirin; telefon ve bilgisayar aynı ağa bağlı olmalıdır. Yayın sürümünde HTTPS kullanan sunucu adresi verin.
+
+Kod çalıştırma ekranı `POST /api/code/run` isteğini gönderir. Sunucu bu sürümde isteği doğrular, ancak kullanıcı kodunu güvenli biçimde izole eden bir çalıştırıcı henüz bağlı olmadığı için `503` yanıtı verir; uygulama örnek bir çıktı göstermiyormuş gibi davranır.
 
 ## API
 

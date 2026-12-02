@@ -9,7 +9,7 @@ const postSchema = new mongoose.Schema(
     },
     content: {
       type: String,
-      required: true,
+      default: "",
       trim: true
     },
     codeSnippet: {
@@ -25,6 +25,12 @@ const postSchema = new mongoose.Schema(
       type: String,
       default: ""
     },
+    attachments: [{
+      name: { type: String, required: true },
+      url: { type: String, required: true },
+      mimeType: { type: String, default: "application/octet-stream" },
+      size: { type: Number, default: 0 }
+    }],
     tags: {
       type: [String],
       default: []
