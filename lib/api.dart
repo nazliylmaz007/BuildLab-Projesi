@@ -8,16 +8,12 @@ import 'package:http_parser/http_parser.dart';
 class KariyerApi {
   KariyerApi._();
 
-  static const _configuredBaseUrl = String.fromEnvironment('API_BASE_URL');
+  static const _configuredBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'https://buildlab-api.onrender.com',
+  );
 
-  static String get baseUrl {
-    if (_configuredBaseUrl.isNotEmpty) return _configuredBaseUrl;
-    if (kIsWeb) return Uri.base.origin;
-    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:5000';
-    }
-    return 'http://localhost:5000';
-  }
+  static String get baseUrl => _configuredBaseUrl;
 
   static Future<List<Map<String, dynamic>>> careers() async {
     final response = await _request('GET', '/api/careers');
@@ -50,6 +46,50 @@ class KariyerApi {
       );
     }
     return response.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  static Future<List<Map<String, dynamic>>> notifications({
+    required String idToken,
+  }) async {
+    final response = await _request('GET', '/api/notifications', idToken: idToken);
+    if (response is! List) {
+      throw const KariyerApiException('Bildirimler beklenen biçimde alınamadı.');
+    }
+    return response.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  static Future<List<Map<String, dynamic>>> conversations({required String idToken}) async {
+    final response = await _request('GET', '/api/conversations', idToken: idToken);
+    if (response is! List) throw const KariyerApiException('Sohbetler alınamadı.');
+    return response.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  static Future<List<Map<String, dynamic>>> searchUsers({required String idToken, required String query}) async {
+    final response = await _request(
+      'GET',
+      '/api/users?search=${Uri.encodeQueryComponent(query)}',
+      idToken: idToken,
+    );
+    if (response is! List) throw const KariyerApiException('Kullanıcılar alınamadı.');
+    return response.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  static Future<Map<String, dynamic>> createConversation({required String idToken, required String userId}) async {
+    final response = await _request('POST', '/api/conversations', idToken: idToken, body: {'userId': userId});
+    if (response is! Map<String, dynamic>) throw const KariyerApiException('Sohbet açılamadı.');
+    return response;
+  }
+
+  static Future<List<Map<String, dynamic>>> conversationMessages({required String idToken, required String conversationId}) async {
+    final response = await _request('GET', '/api/conversations/${Uri.encodeComponent(conversationId)}/messages', idToken: idToken);
+    if (response is! List) throw const KariyerApiException('Mesajlar alınamadı.');
+    return response.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  static Future<Map<String, dynamic>> sendMessage({required String idToken, required String conversationId, required String text}) async {
+    final response = await _request('POST', '/api/conversations/${Uri.encodeComponent(conversationId)}/messages', idToken: idToken, body: {'text': text});
+    if (response is! Map<String, dynamic>) throw const KariyerApiException('Mesaj gönderilemedi.');
+    return response;
   }
 
   static Future<Map<String, dynamic>> createPost({
@@ -218,7 +258,7 @@ class KariyerApi {
       if (body != null) request.body = jsonEncode(body);
       final streamedResponse = await client
           .send(request)
-          .timeout(const Duration(seconds: 10));
+          .timeout(const Duration(seconds: 60));
       final response = await http.Response.fromStream(streamedResponse)
           .timeout(timeout);
       final text = response.body;
@@ -236,7 +276,7 @@ class KariyerApi {
       rethrow;
     } on http.ClientException {
       throw KariyerApiException(
-        'Sunucuya bağlanılamadı. API adresini ve sunucunun açık olduğunu kontrol et: $baseUrl',
+        'Sunucuya şu anda bağlanılamıyor. İnternet bağlantını kontrol edip yeniden dene.',
       );
     } on TimeoutException {
       throw KariyerApiException('Sunucu yanıt vermedi. Daha sonra tekrar dene.');

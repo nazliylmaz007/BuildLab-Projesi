@@ -11,6 +11,9 @@ const mongoose = require("mongoose");
 const Career = require("./models/Career");
 const Event = require("./models/Event");
 const Post = require("./models/Post");
+const Notification = require("./models/Notification");
+const Conversation = require("./models/Conversation");
+const Message = require("./models/Message");
 const Project = require("./models/Project");
 const User = require("./models/User");
 const { getLanguages: getTioLanguages, runCode: runTioCode } = require("./tioRunner");
@@ -318,6 +321,91 @@ app.get("/api/posts", async (req, res, next) => {
   }
 });
 
+app.get("/api/notifications", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const notifications = await Notification.find({ recipient: req.buildlabUser._id })
+      .sort({ createdAt: -1 })
+      .limit(50)
+      .populate("actor", "fullName username avatarUrl")
+      .populate("post", "content")
+      .lean();
+    return res.json(notifications);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/conversations", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const conversations = await Conversation.find({ participants: req.buildlabUser._id })
+      .sort({ lastMessageAt: -1 })
+      .populate("participants", "fullName username avatarUrl role")
+      .lean();
+    return res.json(conversations.map((conversation) => ({
+      ...conversation,
+      otherUser: conversation.participants.find((person) => !person._id.equals(req.buildlabUser._id)),
+    })));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/conversations", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const recipientId = String(req.body.userId || "");
+    if (!mongoose.isValidObjectId(recipientId) || recipientId === req.buildlabUser._id.toString()) {
+      return res.status(400).json({ message: "Mesaj göndermek için geçerli başka bir kullanıcı seç." });
+    }
+    const recipient = await User.findById(recipientId).select("_id");
+    if (!recipient) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
+    let conversation = await Conversation.findOne({ participants: { $all: [req.buildlabUser._id, recipient._id], $size: 2 } });
+    if (!conversation) conversation = await Conversation.create({ participants: [req.buildlabUser._id, recipient._id] });
+    await conversation.populate("participants", "fullName username avatarUrl role");
+    return res.status(200).json({
+      ...conversation.toObject(),
+      otherUser: conversation.participants.find((person) => !person._id.equals(req.buildlabUser._id)),
+    });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.get("/api/conversations/:id/messages", requireFirebaseUser, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Sohbet bulunamadı." });
+    const conversation = await Conversation.findOne({ _id: req.params.id, participants: req.buildlabUser._id });
+    if (!conversation) return res.status(404).json({ message: "Sohbet bulunamadı." });
+    const messages = await Message.find({ conversation: conversation._id })
+      .sort({ createdAt: 1 })
+      .limit(200)
+      .populate("sender", "fullName username avatarUrl")
+      .lean();
+    return res.json(messages.map((message) => ({ ...message, isMine: message.sender._id.equals(req.buildlabUser._id) })));
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.post("/api/conversations/:id/messages", requireFirebaseUser, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Sohbet bulunamadı." });
+    const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
+    if (!text || text.length > 2000) return res.status(400).json({ message: "Mesaj 1-2000 karakter olmalı." });
+    const conversation = await Conversation.findOne({ _id: req.params.id, participants: req.buildlabUser._id });
+    if (!conversation) return res.status(404).json({ message: "Sohbet bulunamadı." });
+    const recipient = conversation.participants.find((person) => !person.equals(req.buildlabUser._id));
+    const message = await Message.create({ conversation: conversation._id, sender: req.buildlabUser._id, text });
+    conversation.lastMessage = text;
+    conversation.lastMessageAt = message.createdAt;
+    await conversation.save();
+    await Notification.create({ recipient, actor: req.buildlabUser._id, type: "message", message: text });
+    await message.populate("sender", "fullName username avatarUrl");
+    return res.status(201).json({ ...message.toObject(), isMine: true });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 app.post("/api/posts", requireFirebaseUser, postUpload.fields([
   { name: "image", maxCount: 1 },
   { name: "attachments", maxCount: 5 },
@@ -375,8 +463,20 @@ app.post("/api/posts/:id/like", requireFirebaseUser, async (req, res, next) => {
     const userId = req.buildlabUser._id;
     const index = post.likes.findIndex((likeId) => likeId.equals(userId));
     const liked = index < 0;
-    if (liked) post.likes.push(userId);
-    else post.likes.splice(index, 1);
+    if (liked) {
+      post.likes.push(userId);
+      if (!post.author.equals(userId)) {
+        await Notification.create({
+          recipient: post.author,
+          actor: userId,
+          type: "like",
+          post: post._id,
+        });
+      }
+    } else {
+      post.likes.splice(index, 1);
+      await Notification.deleteMany({ recipient: post.author, actor: userId, type: "like", post: post._id });
+    }
     await post.save();
     return res.json({ liked, likesCount: post.likes.length });
   } catch (error) {
@@ -440,9 +540,9 @@ app.get("/api/feed/explore", async (req, res, next) => {
   }
 });
 
-app.get("/api/users", async (req, res, next) => {
+app.get("/api/users", requireFirebaseUser, async (req, res, next) => {
   try {
-    const query = {};
+    const query = { _id: { $ne: req.buildlabUser._id } };
     if (typeof req.query.skill === "string" && req.query.skill.trim()) {
       query.skills = { $regex: escapeRegex(req.query.skill.trim()), $options: "i" };
     }
@@ -454,7 +554,7 @@ app.get("/api/users", async (req, res, next) => {
       ];
     }
     const users = await User.find(query)
-      .select("-password")
+      .select("fullName username role skills bio avatarUrl")
       .sort({ points: -1, createdAt: -1 })
       .limit(100)
       .lean();

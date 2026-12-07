@@ -2,41 +2,16 @@ const mongoose = require("mongoose");
 
 const notificationSchema = new mongoose.Schema(
   {
-    recipient: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true
-    },
-    sender: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "User",
-      required: true
-    },
-    type: {
-      type: String,
-      enum: [
-        "follow",
-        "project_like",
-        "project_comment",
-        "project_join",
-        "post_like",
-        "post_comment"
-      ],
-      required: true
-    },
-    message: {
-      type: String,
-      required: true
-    },
-    relatedId: {
-      type: mongoose.Schema.Types.ObjectId
-    },
-    isRead: {
-      type: Boolean,
-      default: false
-    }
+    recipient: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
+    actor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    type: { type: String, enum: ["like", "comment", "message"], required: true },
+    post: { type: mongoose.Schema.Types.ObjectId, ref: "Post", default: null },
+    message: { type: String, default: "" },
+    createdAt: { type: Date, default: Date.now, index: true },
   },
-  { timestamps: true }
+  { timestamps: false },
 );
+
+notificationSchema.index({ recipient: 1, createdAt: -1 });
 
 module.exports = mongoose.model("Notification", notificationSchema);
