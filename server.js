@@ -321,6 +321,22 @@ app.get("/api/posts", async (req, res, next) => {
   }
 });
 
+app.get("/api/users/me/posts", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const posts = await Post.find({ author: req.buildlabUser._id })
+      .sort({ createdAt: -1 })
+      .populate("author", "fullName username role avatarUrl")
+      .populate("comments.user", "fullName username")
+      .lean();
+    return res.json(posts.map((post) => ({
+      ...post,
+      isLiked: (post.likes || []).some((userId) => userId.equals(req.buildlabUser._id)),
+    })));
+  } catch (error) {
+    return next(error);
+  }
+});
+
 app.get("/api/notifications", requireFirebaseUser, async (req, res, next) => {
   try {
     const notifications = await Notification.find({ recipient: req.buildlabUser._id })
@@ -562,6 +578,47 @@ app.get("/api/users", requireFirebaseUser, async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+app.get("/api/users/:id", requireFirebaseUser, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
+    const person = await User.findById(req.params.id)
+      .select("fullName username role skills bio avatarUrl githubUrl portfolioUrl followers following")
+      .lean();
+    if (!person) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
+    const followed = person.followers.some((id) => id.equals(req.buildlabUser._id));
+    const posts = await Post.find({ author: person._id }).sort({ createdAt: -1 }).limit(30).populate("author", "fullName username role avatarUrl").lean();
+    return res.json({
+      ...person,
+      followed,
+      posts: posts.map((post) => ({
+        ...post,
+        isLiked: (post.likes || []).some((userId) => userId.equals(req.buildlabUser._id)),
+      })),
+    });
+  } catch (error) { return next(error); }
+});
+
+app.post("/api/users/:id/follow", requireFirebaseUser, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id) || req.params.id === req.buildlabUser._id.toString()) return res.status(400).json({ message: "Kendi hesabını takip edemezsin." });
+    const target = await User.findById(req.params.id);
+    if (!target) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
+    const me = req.buildlabUser;
+    const alreadyFollowing = me.following.some((id) => id.equals(target._id));
+    if (alreadyFollowing) {
+      me.following.pull(target._id);
+      target.followers.pull(me._id);
+      await Notification.deleteOne({ recipient: target._id, actor: me._id, type: "follow" });
+    } else {
+      me.following.addToSet(target._id);
+      target.followers.addToSet(me._id);
+      await Notification.create({ recipient: target._id, actor: me._id, type: "follow" });
+    }
+    await Promise.all([me.save(), target.save()]);
+    return res.json({ followed: !alreadyFollowing, followersCount: target.followers.length });
+  } catch (error) { return next(error); }
 });
 
 app.get("/api/leaderboard", async (_req, res, next) => {
