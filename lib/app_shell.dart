@@ -935,6 +935,15 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
     if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
     final profile = await KariyerApi.userProfile(idToken: token, userId: widget.userId);
     if (profile['isSelf'] == true) return profile;
+    // Match the username assigned by the server when the Firebase account is created.
+    final emailPart = (user.email ?? '').split('@').first.toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9_]'), '');
+    final prefix = emailPart.length > 18 ? emailPart.substring(0, 18) : emailPart;
+    final uid = user.uid;
+    final suffix = uid.length > 6 ? uid.substring(uid.length - 6) : uid;
+    if (prefix.isNotEmpty && _string(profile['username']) == '${prefix}_$suffix') {
+      return {...profile, 'isSelf': true};
+    }
     try {
       final me = await KariyerApi.mySocial(idToken: token);
       if (_string(me['_id']) == widget.userId) {
