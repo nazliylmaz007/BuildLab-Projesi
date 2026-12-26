@@ -38,8 +38,11 @@ class KariyerApi {
     return response;
   }
 
-  static Future<List<Map<String, dynamic>>> records(String path) async {
-    final response = await _request('GET', path);
+  static Future<List<Map<String, dynamic>>> records(
+    String path, {
+    Duration timeout = const Duration(seconds: 15),
+  }) async {
+    final response = await _request('GET', path, timeout: timeout);
     if (response is! List) {
       throw const KariyerApiException(
         'Sunucu listeyi beklenen biçimde döndürmedi.',
@@ -51,44 +54,138 @@ class KariyerApi {
   static Future<List<Map<String, dynamic>>> notifications({
     required String idToken,
   }) async {
-    final response = await _request('GET', '/api/notifications', idToken: idToken);
+    final response = await _request(
+      'GET',
+      '/api/notifications',
+      idToken: idToken,
+    );
     if (response is! List) {
-      throw const KariyerApiException('Bildirimler beklenen biçimde alınamadı.');
+      throw const KariyerApiException(
+        'Bildirimler beklenen biçimde alınamadı.',
+      );
     }
     return response.whereType<Map<String, dynamic>>().toList(growable: false);
   }
 
-  static Future<List<Map<String, dynamic>>> conversations({required String idToken}) async {
-    final response = await _request('GET', '/api/conversations', idToken: idToken);
-    if (response is! List) throw const KariyerApiException('Sohbetler alınamadı.');
+  static Future<List<Map<String, dynamic>>> myPosts({
+    required String idToken,
+  }) async {
+    final response = await _request(
+      'GET',
+      '/api/users/me/posts',
+      idToken: idToken,
+    );
+    if (response is! List)
+      throw const KariyerApiException('Gönderilerin alınamadı.');
     return response.whereType<Map<String, dynamic>>().toList(growable: false);
   }
 
-  static Future<List<Map<String, dynamic>>> searchUsers({required String idToken, required String query}) async {
+  static Future<List<Map<String, dynamic>>> conversations({
+    required String idToken,
+  }) async {
+    final response = await _request(
+      'GET',
+      '/api/conversations',
+      idToken: idToken,
+    );
+    if (response is! List)
+      throw const KariyerApiException('Sohbetler alınamadı.');
+    return response.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  static Future<List<Map<String, dynamic>>> searchUsers({
+    required String idToken,
+    required String query,
+  }) async {
     final response = await _request(
       'GET',
       '/api/users?search=${Uri.encodeQueryComponent(query)}',
       idToken: idToken,
     );
-    if (response is! List) throw const KariyerApiException('Kullanıcılar alınamadı.');
+    if (response is! List)
+      throw const KariyerApiException('Kullanıcılar alınamadı.');
     return response.whereType<Map<String, dynamic>>().toList(growable: false);
   }
 
-  static Future<Map<String, dynamic>> createConversation({required String idToken, required String userId}) async {
-    final response = await _request('POST', '/api/conversations', idToken: idToken, body: {'userId': userId});
-    if (response is! Map<String, dynamic>) throw const KariyerApiException('Sohbet açılamadı.');
+  static Future<Map<String, dynamic>> mySocial({required String idToken}) async {
+    final response = await _request('GET', '/api/users/me/social', idToken: idToken);
+    if (response is! Map<String, dynamic>) {
+      throw const KariyerApiException('Takip bilgileri alınamadı.');
+    }
     return response;
   }
 
-  static Future<List<Map<String, dynamic>>> conversationMessages({required String idToken, required String conversationId}) async {
-    final response = await _request('GET', '/api/conversations/${Uri.encodeComponent(conversationId)}/messages', idToken: idToken);
-    if (response is! List) throw const KariyerApiException('Mesajlar alınamadı.');
+  static Future<Map<String, dynamic>> userProfile({
+    required String idToken,
+    required String userId,
+  }) async {
+    final response = await _request(
+      'GET',
+      '/api/users/${Uri.encodeComponent(userId)}',
+      idToken: idToken,
+    );
+    if (response is! Map<String, dynamic>)
+      throw const KariyerApiException('Profil alınamadı.');
+    return response;
+  }
+
+  static Future<Map<String, dynamic>> toggleFollow({
+    required String idToken,
+    required String userId,
+  }) async {
+    final response = await _request(
+      'POST',
+      '/api/users/${Uri.encodeComponent(userId)}/follow',
+      idToken: idToken,
+      body: const {},
+    );
+    if (response is! Map<String, dynamic>)
+      throw const KariyerApiException('Takip işlemi tamamlanamadı.');
+    return response;
+  }
+
+  static Future<Map<String, dynamic>> createConversation({
+    required String idToken,
+    required String userId,
+  }) async {
+    final response = await _request(
+      'POST',
+      '/api/conversations',
+      idToken: idToken,
+      body: {'userId': userId},
+    );
+    if (response is! Map<String, dynamic>)
+      throw const KariyerApiException('Sohbet açılamadı.');
+    return response;
+  }
+
+  static Future<List<Map<String, dynamic>>> conversationMessages({
+    required String idToken,
+    required String conversationId,
+  }) async {
+    final response = await _request(
+      'GET',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/messages',
+      idToken: idToken,
+    );
+    if (response is! List)
+      throw const KariyerApiException('Mesajlar alınamadı.');
     return response.whereType<Map<String, dynamic>>().toList(growable: false);
   }
 
-  static Future<Map<String, dynamic>> sendMessage({required String idToken, required String conversationId, required String text}) async {
-    final response = await _request('POST', '/api/conversations/${Uri.encodeComponent(conversationId)}/messages', idToken: idToken, body: {'text': text});
-    if (response is! Map<String, dynamic>) throw const KariyerApiException('Mesaj gönderilemedi.');
+  static Future<Map<String, dynamic>> sendMessage({
+    required String idToken,
+    required String conversationId,
+    required String text,
+  }) async {
+    final response = await _request(
+      'POST',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/messages',
+      idToken: idToken,
+      body: {'text': text},
+    );
+    if (response is! Map<String, dynamic>)
+      throw const KariyerApiException('Mesaj gönderilemedi.');
     return response;
   }
 
@@ -247,10 +344,7 @@ class KariyerApi {
   }) async {
     final client = http.Client();
     try {
-      final request = http.Request(
-        method,
-        Uri.parse(baseUrl).resolve(path),
-      );
+      final request = http.Request(method, Uri.parse(baseUrl).resolve(path));
       request.headers['Content-Type'] = 'application/json';
       if (idToken != null) {
         request.headers['Authorization'] = 'Bearer $idToken';
@@ -279,7 +373,9 @@ class KariyerApi {
         'Sunucuya şu anda bağlanılamıyor. İnternet bağlantını kontrol edip yeniden dene.',
       );
     } on TimeoutException {
-      throw KariyerApiException('Sunucu yanıt vermedi. Daha sonra tekrar dene.');
+      throw KariyerApiException(
+        'Sunucu yanıt vermedi. Daha sonra tekrar dene.',
+      );
     } on FormatException {
       throw KariyerApiException('Sunucu geçerli JSON yanıtı döndürmedi.');
     } catch (error) {

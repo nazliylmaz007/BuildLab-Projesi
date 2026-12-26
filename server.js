@@ -580,17 +580,31 @@ app.get("/api/users", requireFirebaseUser, async (req, res, next) => {
   }
 });
 
+app.get("/api/users/me/social", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const person = await User.findById(req.buildlabUser._id)
+      .select("followers following")
+      .populate("followers", "fullName username avatarUrl role")
+      .populate("following", "fullName username avatarUrl role")
+      .lean();
+    return res.json(person);
+  } catch (error) { return next(error); }
+});
+
 app.get("/api/users/:id", requireFirebaseUser, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
     const person = await User.findById(req.params.id)
       .select("fullName username role skills bio avatarUrl githubUrl portfolioUrl followers following")
+      .populate("followers", "fullName username avatarUrl role")
+      .populate("following", "fullName username avatarUrl role")
       .lean();
     if (!person) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
-    const followed = person.followers.some((id) => id.equals(req.buildlabUser._id));
+    const followed = person.followers.some((user) => user._id.equals(req.buildlabUser._id));
     const posts = await Post.find({ author: person._id }).sort({ createdAt: -1 }).limit(30).populate("author", "fullName username role avatarUrl").lean();
     return res.json({
       ...person,
+      isSelf: person._id.equals(req.buildlabUser._id),
       followed,
       posts: posts.map((post) => ({
         ...post,

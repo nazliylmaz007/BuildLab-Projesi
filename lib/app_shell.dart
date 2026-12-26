@@ -36,6 +36,7 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   int _tab = 0;
   final _feedKey = GlobalKey<_FeedPageState>();
+  final _profileKey = GlobalKey<_ProfilePageState>();
   bool _dark = false;
   bool _highContrast = false;
   String _colorBlindMode = 'none';
@@ -46,12 +47,13 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _compose() async {
-    final published = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => const CreatePostPage()),
+    final published = await Navigator.of(context).push<_Json>(
+      MaterialPageRoute<_Json>(builder: (_) => const CreatePostPage()),
     );
-    if (published != true || !mounted) return;
+    if (published == null || !mounted) return;
     setState(() => _tab = 0);
     _feedKey.currentState?.reload();
+    _profileKey.currentState?.addPost(published);
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Gönderin paylaşıldı.')));
   }
@@ -98,6 +100,7 @@ class _AppShellState extends State<AppShell> {
       ProjectsPage(),
       const MessagesPage(),
       ProfilePage(
+        key: _profileKey,
         onSettings: () => _push(
           SettingsPage(
             dark: _dark,
@@ -132,7 +135,10 @@ class _AppShellState extends State<AppShell> {
             : null,
         bottomNavigationBar: NavigationBar(
           selectedIndex: _tab,
-          onDestinationSelected: (value) => setState(() => _tab = value),
+          onDestinationSelected: (value) {
+            setState(() => _tab = value);
+            if (value == 5) _profileKey.currentState?.reloadPosts();
+          },
           height: 68,
           labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
           destinations: const [
@@ -469,17 +475,12 @@ class _PostCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final author = _asMap(post['author']);
-    final name = _string(author['fullName'], 'Ahmet Yılmaz');
-    final text = _string(
-      post['content'],
-      'Yeni geliştirdiğim mobil uygulamanın arayüz tasarımı bitti! Fikirlerinizi bekliyorum.',
-    );
+    final name = _string(author['fullName'], 'Kullanıcı');
+    final text = _string(post['content']);
     final imageUrl = _string(post['imageUrl'], '');
-    final tags =
-        (post['tags'] as List?)?.map((e) => '#$e').join(' ') ??
-        '#design #frontend';
-    final likes = likeCount ?? (post['likes'] as List?)?.length ?? 12;
-    final comments = (post['comments'] as List?)?.length ?? 3;
+    final tags = (post['tags'] as List?)?.map((e) => '#$e').join(' ') ?? '';
+    final likes = likeCount ?? (post['likes'] as List?)?.length ?? 0;
+    final comments = (post['comments'] as List?)?.length ?? 0;
     return Card(
       color: _surface,
       elevation: 0,
@@ -497,31 +498,56 @@ class _PostCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  CircleAvatar(
-                    radius: 21,
-                    backgroundColor: const Color(0xFFE5ECF8),
-                    child: Text(
-                      name.isNotEmpty ? name[0] : 'A',
-                      style: const TextStyle(color: _blue),
+                  InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: _string(author['_id']).isEmpty
+                        ? null
+                        : () => Navigator.push<void>(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => PublicProfilePage(
+                                userId: _string(author['_id']),
+                              ),
+                            ),
+                          ),
+                    child: CircleAvatar(
+                      radius: 21,
+                      backgroundColor: const Color(0xFFE5ECF8),
+                      child: Text(
+                        name.isNotEmpty ? name[0] : 'A',
+                        style: const TextStyle(color: _blue),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: _ink,
+                    child: InkWell(
+                      onTap: _string(author['_id']).isEmpty
+                          ? null
+                          : () => Navigator.push<void>(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => PublicProfilePage(
+                                  userId: _string(author['_id']),
+                                ),
+                              ),
+                            ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: _ink,
+                            ),
                           ),
-                        ),
-                        Text(
-                          _string(author['role'], 'Frontend Developer • 2s'),
-                          style: const TextStyle(fontSize: 12, color: _muted),
-                        ),
-                      ],
+                          Text(
+                            _string(author['role']),
+                            style: const TextStyle(fontSize: 12, color: _muted),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   IconButton(
@@ -720,9 +746,7 @@ class _ExplorePageState extends State<ExplorePage> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      _PageHeader(
-        title: 'Keşfet',
-      ),
+      _PageHeader(title: 'Keşfet'),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
         child: TextField(
@@ -836,6 +860,7 @@ class _ExploreItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = _asMap(item['item']).isEmpty ? item : _asMap(item['item']);
     final isPost = item['type'] == 'post' || data.containsKey('content');
+    final author = _asMap(data['author']);
     final title = _string(data['title'] ?? data['content'], 'BuildLab içeriği');
     return Card(
       color: Colors.white,
@@ -857,6 +882,19 @@ class _ExploreItem extends StatelessWidget {
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
+        trailing: isPost && _string(author['_id']).isNotEmpty
+            ? IconButton(
+                tooltip: 'Profili görüntüle',
+                icon: const Icon(Icons.account_circle_outlined, color: _blue),
+                onPressed: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) =>
+                        PublicProfilePage(userId: _string(author['_id'])),
+                  ),
+                ),
+              )
+            : null,
         onTap: () => showModalBottomSheet<void>(
           context: context,
           isScrollControlled: true,
@@ -869,6 +907,332 @@ class _ExploreItem extends StatelessWidget {
       ),
     );
   }
+}
+
+class PublicProfilePage extends StatefulWidget {
+  const PublicProfilePage({super.key, required this.userId});
+  final String userId;
+  @override
+  State<PublicProfilePage> createState() => _PublicProfilePageState();
+}
+
+class _PublicProfilePageState extends State<PublicProfilePage> {
+  late Future<_Json> _profile;
+  bool _busy = false;
+  final Set<String> _likedPosts = {};
+  final Map<String, int> _likeCounts = {};
+  @override
+  void initState() {
+    super.initState();
+    _profile = _load();
+  }
+
+  Future<_Json> _load() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null)
+      throw const KariyerApiException('Profili görmek için giriş yap.');
+    final token = await user.getIdToken();
+    if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
+    return KariyerApi.userProfile(idToken: token, userId: widget.userId);
+  }
+
+  Future<void> _follow(_Json profile) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    setState(() => _busy = true);
+    try {
+      final token = await user.getIdToken();
+      if (token == null)
+        throw const KariyerApiException('Oturum yenilenemedi.');
+      await KariyerApi.toggleFollow(idToken: token, userId: widget.userId);
+      if (mounted) setState(() => _profile = _load());
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is KariyerApiException
+                  ? error.message
+                  : 'Takip işlemi yapılamadı.',
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _message(_Json profile) async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final token = await user.getIdToken();
+      if (token == null)
+        throw const KariyerApiException('Oturum yenilenemedi.');
+      final conversation = await KariyerApi.createConversation(
+        idToken: token,
+        userId: widget.userId,
+      );
+      final other = _asMap(conversation['otherUser']);
+      if (!mounted) return;
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => ChatPage(
+            conversationId: _string(conversation['_id']),
+            name: _string(other['fullName'], 'Kullanıcı'),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is KariyerApiException
+                  ? error.message
+                  : 'Sohbet açılamadı.',
+            ),
+          ),
+        );
+    }
+  }
+
+  Future<void> _togglePostLike(_Json post) async {
+    final postId = _string(post['_id']);
+    final user = FirebaseAuth.instance.currentUser;
+    if (postId.isEmpty || user == null) return;
+    try {
+      final token = await user.getIdToken();
+      if (token == null)
+        throw const KariyerApiException('Oturum yenilenemedi.');
+      final result = await KariyerApi.togglePostLike(
+        idToken: token,
+        postId: postId,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (result['liked'] == true) {
+          _likedPosts.add(postId);
+        } else {
+          _likedPosts.remove(postId);
+        }
+        _likeCounts[postId] = (result['likesCount'] as num?)?.toInt() ?? 0;
+      });
+    } catch (error) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is KariyerApiException
+                  ? error.message
+                  : 'Beğeni kaydedilemedi.',
+            ),
+          ),
+        );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Profil')),
+    body: FutureBuilder<_Json>(
+      future: _profile,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done)
+          return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError)
+          return Center(
+            child: TextButton.icon(
+              onPressed: () => setState(() => _profile = _load()),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Profil yüklenemedi. Yeniden dene.'),
+            ),
+          );
+        final profile = snapshot.data ?? const <String, dynamic>{};
+        final name = _string(profile['fullName'], 'Kullanıcı');
+        final posts =
+            (profile['posts'] as List?)
+                ?.whereType<Map<String, dynamic>>()
+                .toList() ??
+            const <_Json>[];
+        final followed = profile['followed'] == true;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
+          children: [
+            Center(
+              child: CircleAvatar(
+                radius: 46,
+                backgroundImage: _string(profile['avatarUrl']).isEmpty
+                    ? null
+                    : NetworkImage(_string(profile['avatarUrl'])),
+                child: _string(profile['avatarUrl']).isEmpty
+                    ? Text(
+                        name.characters.first.toUpperCase(),
+                        style: const TextStyle(fontSize: 30),
+                      )
+                    : null,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              name,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 21,
+                fontWeight: FontWeight.w700,
+                color: _ink,
+              ),
+            ),
+            Text(
+              '@${_string(profile['username'])}',
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: _muted),
+            ),
+            Text(
+              _string(profile['role']),
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: _muted),
+            ),
+            const SizedBox(height: 16),
+            if (profile['isSelf'] != true) Row(
+              children: [
+                Expanded(
+                  child: FilledButton(
+                    onPressed: _busy ? null : () => _follow(profile),
+                    child: Text(followed ? 'Takip ediliyor' : 'Takip et'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _message(profile),
+                    icon: const Icon(Icons.chat_bubble_outline),
+                    label: const Text('Mesaj'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _SocialStat(label: 'Takipçi', people: profile['followers'] as List? ?? const []),
+                _SocialStat(label: 'Takip edilen', people: profile['following'] as List? ?? const []),
+                _ProfileStat(label: 'Gönderi', value: '${posts.length}'),
+              ],
+            ),
+            const SizedBox(height: 16),
+            if (_string(profile['bio']).isNotEmpty)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(_string(profile['bio'])),
+                ),
+              ),
+            const SizedBox(height: 10),
+            const Text(
+              'Paylaşımlar',
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+            ),
+            if (posts.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(
+                  child: Text(
+                    'Henüz gönderi paylaşmamış.',
+                    style: TextStyle(color: _muted),
+                  ),
+                ),
+              ),
+            for (final post in posts)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: _PostCard(
+                  post: post,
+                  liked:
+                      _likedPosts.contains(_string(post['_id'])) ||
+                      (post['isLiked'] == true &&
+                          !_likeCounts.containsKey(_string(post['_id']))),
+                  likeCount: _likeCounts[_string(post['_id'])],
+                  onLike: () => _togglePostLike(post),
+                  onOpen: () => Navigator.push<void>(
+                    context,
+                    MaterialPageRoute<void>(
+                      builder: (_) => PostDetailPage(
+                        post: post,
+                        initialLiked: post['isLiked'] == true,
+                        initialLikeCount:
+                            _likeCounts[_string(post['_id'])] ??
+                            (post['likes'] as List?)?.length,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+class _ProfileStat extends StatelessWidget {
+  const _ProfileStat({required this.label, required this.value});
+  final String label, value;
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      Text(
+        value,
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+      ),
+      Text(label, style: const TextStyle(color: _muted)),
+    ],
+  );
+}
+
+class _SocialStat extends StatelessWidget {
+  const _SocialStat({required this.label, required this.people});
+  final String label;
+  final List people;
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () => showModalBottomSheet<void>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          children: [
+            Padding(padding: const EdgeInsets.all(16), child: Text(label, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
+            Expanded(
+              child: people.isEmpty
+                  ? const Center(child: Text('Henüz kimse yok.'))
+                  : ListView(
+                      children: [
+                        for (final entry in people)
+                          if (entry is Map)
+                            ListTile(
+                              leading: CircleAvatar(child: Text(_string(entry['fullName'], '?').characters.first)),
+                              title: Text(_string(entry['fullName'], 'Kullanıcı')),
+                              subtitle: Text('@${_string(entry['username'])}'),
+                              onTap: () {
+                                final id = _string(entry['_id']);
+                                if (id.isEmpty) return;
+                                final navigator = Navigator.of(sheetContext);
+                                navigator.pop();
+                                navigator.push(MaterialPageRoute<void>(builder: (_) => PublicProfilePage(userId: id)));
+                              },
+                            ),
+                      ],
+                    ),
+            ),
+          ],
+        ),
+      ),
+    ),
+    child: _ProfileStat(label: label, value: '${people.length}'),
+  );
 }
 
 class ProjectsPage extends StatefulWidget {
@@ -1322,7 +1686,10 @@ class ProfilePage extends StatefulWidget {
 
 class _ProfilePageState extends State<ProfilePage> {
   User? _user;
+  Future<_Json>? _social;
   String _bio = '';
+  late Future<List<_Json>> _myPosts;
+  final List<_Json> _recentLocalPosts = [];
   StreamSubscription<User?>? _authSubscription;
 
   @override
@@ -1330,11 +1697,93 @@ class _ProfilePageState extends State<ProfilePage> {
     super.initState();
     if (Firebase.apps.isNotEmpty) {
       _user = FirebaseAuth.instance.currentUser;
+      _social = _loadSocial();
+      _myPosts = _loadMyPosts();
       _authSubscription = FirebaseAuth.instance.userChanges().listen((user) {
-        if (mounted) setState(() => _user = user);
+        if (mounted)
+          setState(() {
+            _user = user;
+            _social = _loadSocial();
+            _myPosts = _loadMyPosts();
+          });
       });
+    } else {
+      _myPosts = Future.value(const <_Json>[]);
     }
   }
+
+  Future<_Json> _loadSocial() async {
+    final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+    if (token == null) return const {};
+    return KariyerApi.mySocial(idToken: token);
+  }
+
+  Future<List<_Json>> _loadMyPosts() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return const [];
+    final token = await user.getIdToken();
+    if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
+    try {
+      final posts = await KariyerApi.myPosts(idToken: token);
+      if (posts.isNotEmpty || _recentLocalPosts.isNotEmpty) {
+        return _mergePosts(posts);
+      }
+    } on KariyerApiException catch (error) {
+      if (!error.message.contains('(404)')) {
+        if (_recentLocalPosts.isNotEmpty) return _mergePosts(const []);
+        rethrow;
+      }
+    }
+
+    // Older Render deployments may not yet have the dedicated profile route.
+    // The public feed still contains the author's stable username and name.
+    final emailPart = (user.email ?? '').split('@').first.toLowerCase();
+    final normalizedEmail = emailPart.replaceAll(RegExp(r'[^a-z0-9_]'), '');
+    final displayName = (user.displayName ?? '').trim().toLowerCase();
+    try {
+      final feedPosts = await KariyerApi.records(
+        '/api/posts',
+        timeout: const Duration(seconds: 60),
+      );
+      final mine = feedPosts
+          .where((post) {
+            final author = _asMap(post['author']);
+            final username = _string(author['username']).toLowerCase();
+            final authorName = _string(author['fullName']).trim().toLowerCase();
+            final sameUsername =
+                normalizedEmail.isNotEmpty &&
+                (username == normalizedEmail ||
+                    username.startsWith('${normalizedEmail}_'));
+            final sameName =
+                displayName.isNotEmpty && authorName == displayName;
+            return sameUsername || sameName;
+          })
+          .toList(growable: false);
+      return _mergePosts(mine);
+    } catch (_) {
+      return _mergePosts(const []);
+    }
+  }
+
+  List<_Json> _mergePosts(List<_Json> serverPosts) {
+    final merged = <String, _Json>{};
+    for (final post in [..._recentLocalPosts, ...serverPosts]) {
+      final id = _string(post['_id']);
+      if (id.isNotEmpty) merged.putIfAbsent(id, () => post);
+    }
+    return merged.values.toList(growable: false);
+  }
+
+  void addPost(_Json post) {
+    final id = _string(post['_id']);
+    if (id.isNotEmpty) {
+      _recentLocalPosts.removeWhere((item) => _string(item['_id']) == id);
+    }
+    _recentLocalPosts.insert(0, post);
+    if (mounted) setState(() => _myPosts = Future.value(_mergePosts(const [])));
+  }
+
+  void reloadPosts() => setState(() => _myPosts = _loadMyPosts());
 
   @override
   void dispose() {
@@ -1348,12 +1797,6 @@ class _ProfilePageState extends State<ProfilePage> {
     final name = user?.displayName ?? user?.email?.split('@').first ?? 'Hesap';
     final accountLine = user?.email ?? 'Google veya GitHub hesabın';
     final avatarUrl = user?.photoURL;
-    final githubConnected =
-        user?.providerData.any(
-          (provider) => provider.providerId == 'github.com',
-        ) ??
-        false;
-
     return ListView(
       padding: const EdgeInsets.only(bottom: 20),
       children: [
@@ -1440,49 +1883,118 @@ class _ProfilePageState extends State<ProfilePage> {
             ],
           ),
         ),
+        FutureBuilder<_Json>(
+          future: _social,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) return TextButton(onPressed: () => setState(() => _social = _loadSocial()), child: const Text('Takip bilgilerini yeniden yükle'));
+            final social = snapshot.data ?? const <String, dynamic>{};
+            return Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _SocialStat(label: 'Takipçi', people: social['followers'] as List? ?? const []),
+                _SocialStat(label: 'Takip edilen', people: social['following'] as List? ?? const []),
+              ],
+            );
+          },
+        ),
         const Divider(),
-        ListTile(
-          leading: const Icon(Icons.link, color: _blue),
-          title: Text(
-            githubConnected ? 'GitHub bağlı' : 'GitHub hesabını bağla',
-          ),
-          subtitle: Text(
-            githubConnected
-                ? 'Bu hesaba bağlandı'
-                : 'Projelerini göstermek için bağla',
-          ),
-          onTap: githubConnected
-              ? () => _showInfo(context, 'GitHub bu hesaba zaten bağlı.')
-              : () => Navigator.push(
-                  context,
-                  MaterialPageRoute<void>(builder: (_) => const AuthPage()),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(22, 8, 22, 8),
+          child: Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Gönderiler',
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w700,
+                    color: _ink,
+                  ),
                 ),
-        ),
-        ListTile(
-          leading: const Icon(Icons.folder_open_outlined, color: _blue),
-          title: const Text('Son projeler'),
-          subtitle: const Text('Projelerin Projeler sekmesinde görünür.'),
-          onTap: () => ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Projeler sekmesinden tüm projeleri görebilirsin.'),
-            ),
+              ),
+              TextButton.icon(
+                onPressed: () => setState(() => _myPosts = _loadMyPosts()),
+                icon: const Icon(Icons.refresh, size: 18),
+                label: const Text('Yenile'),
+              ),
+            ],
           ),
         ),
-        ListTile(
-          leading: Icon(
-            user == null ? Icons.login : Icons.logout,
-            color: _muted,
-          ),
-          title: Text(user == null ? 'Giriş yap' : 'Çıkış yap'),
-          onTap: () async {
-            if (user == null) {
-              await Navigator.push(
-                context,
-                MaterialPageRoute<void>(builder: (_) => const AuthPage()),
+        FutureBuilder<List<_Json>>(
+          future: _myPosts,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done) {
+              return const Padding(
+                padding: EdgeInsets.all(30),
+                child: Center(child: CircularProgressIndicator()),
               );
-            } else {
-              await FirebaseAuth.instance.signOut();
             }
+            if (snapshot.hasError) {
+              return Padding(
+                padding: const EdgeInsets.all(22),
+                child: Center(
+                  child: TextButton.icon(
+                    onPressed: () => setState(() => _myPosts = _loadMyPosts()),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Gönderiler yüklenemedi. Yeniden dene.'),
+                  ),
+                ),
+              );
+            }
+            final posts = snapshot.data ?? const <_Json>[];
+            if (posts.isEmpty) {
+              return const Padding(
+                padding: EdgeInsets.fromLTRB(22, 28, 22, 40),
+                child: Center(
+                  child: Text(
+                    'Henüz gönderi paylaşmadın.',
+                    style: TextStyle(color: _muted),
+                  ),
+                ),
+              );
+            }
+            return Column(
+              children: [
+                for (final post in posts)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    child: _PostCard(
+                      post: post,
+                      liked: post['isLiked'] == true,
+                      onLike: () =>
+                          Navigator.push<void>(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => PostDetailPage(
+                                post: post,
+                                initialLiked: post['isLiked'] == true,
+                                initialLikeCount:
+                                    (post['likes'] as List?)?.length,
+                              ),
+                            ),
+                          ).then((_) {
+                            if (mounted)
+                              setState(() => _myPosts = _loadMyPosts());
+                          }),
+                      onOpen: () =>
+                          Navigator.push<void>(
+                            context,
+                            MaterialPageRoute<void>(
+                              builder: (_) => PostDetailPage(
+                                post: post,
+                                initialLiked: post['isLiked'] == true,
+                                initialLikeCount:
+                                    (post['likes'] as List?)?.length,
+                              ),
+                            ),
+                          ).then((_) {
+                            if (mounted)
+                              setState(() => _myPosts = _loadMyPosts());
+                          }),
+                    ),
+                  ),
+              ],
+            );
           },
         ),
       ],
@@ -1867,7 +2379,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
       if (token == null) {
         throw const KariyerApiException('Oturum yenilenemedi.');
       }
-      await KariyerApi.createPost(
+      final post = await KariyerApi.createPost(
         idToken: token,
         content: _controller.text.trim(),
         imageBytes: _imageBytes,
@@ -1875,7 +2387,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
         imageMimeType: _image == null ? null : _mimeTypeFor(_image!),
         attachments: _attachments,
       );
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) Navigator.pop(context, post);
     } on KariyerApiException catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -1963,6 +2475,10 @@ class _CreatePostPageState extends State<CreatePostPage> {
                 onChanged: (_) => setState(() {}),
                 maxLines: null,
                 autofocus: true,
+                keyboardType: TextInputType.multiline,
+                textCapitalization: TextCapitalization.sentences,
+                autocorrect: true,
+                enableSuggestions: true,
                 decoration: const InputDecoration(
                   hintText: 'Gönderi oluşturmak için bir şeyler yazınız..',
                   border: InputBorder.none,
@@ -2079,7 +2595,8 @@ class _MessagesPageState extends State<MessagesPage> {
 
   Future<List<_Json>> _loadConversations() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) throw const KariyerApiException('Mesajlar için hesabına giriş yap.');
+    if (user == null)
+      throw const KariyerApiException('Mesajlar için hesabına giriş yap.');
     final token = await user.getIdToken();
     if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
     return KariyerApi.conversations(idToken: token);
@@ -2095,24 +2612,31 @@ class _MessagesPageState extends State<MessagesPage> {
     if (user == null) return;
     try {
       final token = await user.getIdToken();
-      if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
+      if (token == null)
+        throw const KariyerApiException('Oturum yenilenemedi.');
       final conversation = await KariyerApi.createConversation(
         idToken: token,
         userId: _string(recipient['_id']),
       );
       if (!mounted) return;
       final other = _asMap(conversation['otherUser']);
-      await Navigator.push<void>(context, MaterialPageRoute<void>(
-        builder: (_) => ChatPage(
-          conversationId: _string(conversation['_id']),
-          name: _string(other['fullName'], 'Kullanıcı'),
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => ChatPage(
+            conversationId: _string(conversation['_id']),
+            name: _string(other['fullName'], 'Kullanıcı'),
+          ),
         ),
-      ));
+      );
       if (mounted) setState(() => _conversations = _loadConversations());
     } catch (error) {
       if (!mounted) return;
-      final message = error is KariyerApiException ? error.message : 'Sohbet açılamadı.';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      final message = error is KariyerApiException
+          ? error.message
+          : 'Sohbet açılamadı.';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
@@ -2183,131 +2707,161 @@ class _MessagesPageState extends State<MessagesPage> {
                 return const Center(child: CircularProgressIndicator());
               }
               if (snapshot.hasError) {
-                return Center(child: TextButton.icon(
-                  onPressed: () => setState(() => _conversations = _loadConversations()),
-                  icon: const Icon(Icons.refresh),
-                  label: const Text('Mesajlar alınamadı. Yeniden dene.'),
-                ));
+                return Center(
+                  child: TextButton.icon(
+                    onPressed: () =>
+                        setState(() => _conversations = _loadConversations()),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Mesajlar alınamadı. Yeniden dene.'),
+                  ),
+                );
               }
               final query = _search.text.trim().toLowerCase();
-              final conversations = (snapshot.data ?? const <_Json>[]).where((entry) {
+              final conversations = (snapshot.data ?? const <_Json>[]).where((
+                entry,
+              ) {
                 final person = _asMap(entry['otherUser']);
-                return _string(person['fullName']).toLowerCase().contains(query) ||
+                return _string(person['fullName'])
+                        .toLowerCase()
+                        .contains(query) ||
                     _string(entry['lastMessage']).toLowerCase().contains(query);
               }).toList();
               if (conversations.isEmpty) {
-                return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text(query.isEmpty ? 'Henüz sohbetin yok.' : 'Bu aramayla eşleşen sohbet yok.'),
-                  if (query.isEmpty) TextButton.icon(onPressed: _startConversation, icon: const Icon(Icons.add), label: const Text('Birine mesaj gönder')),
-                ]));
+                return Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        query.isEmpty
+                            ? 'Henüz sohbetin yok.'
+                            : 'Bu aramayla eşleşen sohbet yok.',
+                      ),
+                      if (query.isEmpty)
+                        TextButton.icon(
+                          onPressed: _startConversation,
+                          icon: const Icon(Icons.add),
+                          label: const Text('Birine mesaj gönder'),
+                        ),
+                    ],
+                  ),
+                );
               }
               return ListView.separated(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  itemCount: conversations.length,
-                  separatorBuilder: (context, index) => const Divider(
-                    height: 1,
-                    indent: 74,
-                    endIndent: 0,
-                    color: Color(0xFFB8B8B8),
-                  ),
-                  itemBuilder: (context, index) {
-                    final conversation = conversations[index];
-                    final person = _asMap(conversation['otherUser']);
-                    final name = _string(person['fullName'], 'Kullanıcı');
-                    return InkWell(
-                      onTap: () {
-                        Navigator.push<void>(context, MaterialPageRoute<void>(builder: (_) => ChatPage(
-                          conversationId: _string(conversation['_id']),
-                          name: name,
-                        ))).whenComplete(() {
-                          if (mounted) setState(() => _conversations = _loadConversations());
-                        });
-                      },
-                      child: SizedBox(
-                        height: 80,
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 10, 18, 10),
-                          child: Row(
-                            children: [
-                              Stack(
-                                clipBehavior: Clip.none,
-                                children: [
-                                  const CircleAvatar(
-                                    radius: 24,
-                                    backgroundColor: Color(0xFF64748B),
-                                    foregroundColor: Colors.white,
-                                    child: Icon(Icons.person, size: 30),
-                                  ),
-                                  Positioned(
-                                    right: -1,
-                                    bottom: 0,
-                                    child: Container(
-                                      width: 11,
-                                      height: 11,
-                                      decoration: BoxDecoration(
-                                        color: const Color(0xFF22C55E),
-                                        shape: BoxShape.circle,
-                                        border: Border.all(
-                                          color: Theme.of(context)
-                                              .scaffoldBackgroundColor,
-                                          width: 1.5,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 16,
-                                        fontWeight: FontWeight.w600,
-                                        color: _ink,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      _string(conversation['lastMessage'], 'Henüz mesaj yok'),
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        fontSize: 13,
-                                        color: _muted,
-                                      ),
-                                    ),
-                                  ],
+                padding: const EdgeInsets.only(bottom: 12),
+                itemCount: conversations.length,
+                separatorBuilder: (context, index) => const Divider(
+                  height: 1,
+                  indent: 74,
+                  endIndent: 0,
+                  color: Color(0xFFB8B8B8),
+                ),
+                itemBuilder: (context, index) {
+                  final conversation = conversations[index];
+                  final person = _asMap(conversation['otherUser']);
+                  final name = _string(person['fullName'], 'Kullanıcı');
+                  return InkWell(
+                    onTap: () {
+                      Navigator.push<void>(
+                        context,
+                        MaterialPageRoute<void>(
+                          builder: (_) => ChatPage(
+                            conversationId: _string(conversation['_id']),
+                            name: name,
+                          ),
+                        ),
+                      ).whenComplete(() {
+                        if (mounted)
+                          setState(() => _conversations = _loadConversations());
+                      });
+                    },
+                    child: SizedBox(
+                      height: 80,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(14, 10, 18, 10),
+                        child: Row(
+                          children: [
+                            Stack(
+                              clipBehavior: Clip.none,
+                              children: [
+                                const CircleAvatar(
+                                  radius: 24,
+                                  backgroundColor: Color(0xFF64748B),
+                                  foregroundColor: Colors.white,
+                                  child: Icon(Icons.person, size: 30),
                                 ),
-                              ),
-                              const SizedBox(width: 8),
-                              Column(
+                                Positioned(
+                                  right: -1,
+                                  bottom: 0,
+                                  child: Container(
+                                    width: 11,
+                                    height: 11,
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF22C55E),
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: Theme.of(context)
+                                            .scaffoldBackgroundColor,
+                                        width: 1.5,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.end,
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    _timeAgo(conversation['lastMessageAt']),
+                                    name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
-                                      fontSize: 12,
+                                      fontSize: 16,
+                                      fontWeight: FontWeight.w600,
+                                      color: _ink,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    _string(
+                                      conversation['lastMessage'],
+                                      'Henüz mesaj yok',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 13,
                                       color: _muted,
                                     ),
                                   ),
-                                  const SizedBox(height: 6),
                                 ],
                               ),
-                            ],
-                          ),
+                            ),
+                            const SizedBox(width: 8),
+                            Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  _timeAgo(conversation['lastMessageAt']),
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: _muted,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
-                    );
-                  },
-                );
+                    ),
+                  );
+                },
+              );
             },
           ),
         ),
@@ -2340,15 +2894,23 @@ class _NewConversationDialogState extends State<_NewConversationDialog> {
       setState(() => _error = 'Önce hesabına giriş yap.');
       return;
     }
-    setState(() { _loading = true; _error = null; });
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
     try {
       final token = await user.getIdToken();
-      if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
+      if (token == null)
+        throw const KariyerApiException('Oturum yenilenemedi.');
       final users = await KariyerApi.searchUsers(idToken: token, query: query);
       if (mounted) setState(() => _users = users);
     } catch (error) {
       if (!mounted) return;
-      setState(() => _error = error is KariyerApiException ? error.message : 'Kullanıcılar aranamadı.');
+      setState(
+        () => _error = error is KariyerApiException
+            ? error.message
+            : 'Kullanıcılar aranamadı.',
+      );
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -2366,42 +2928,55 @@ class _NewConversationDialogState extends State<_NewConversationDialog> {
     content: SizedBox(
       width: 420,
       height: 360,
-      child: Column(children: [
-        TextField(
-          controller: _query,
-          autofocus: true,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (_) => _searchUsers(),
-          decoration: InputDecoration(
-            hintText: 'İsim veya kullanıcı adı ara',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: IconButton(onPressed: _loading ? null : _searchUsers, icon: const Icon(Icons.arrow_forward)),
+      child: Column(
+        children: [
+          TextField(
+            controller: _query,
+            autofocus: true,
+            textInputAction: TextInputAction.search,
+            onSubmitted: (_) => _searchUsers(),
+            decoration: InputDecoration(
+              hintText: 'İsim veya kullanıcı adı ara',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(
+                onPressed: _loading ? null : _searchUsers,
+                icon: const Icon(Icons.arrow_forward),
+              ),
+            ),
           ),
-        ),
-        const SizedBox(height: 10),
-        Expanded(child: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _error != null
-            ? Center(child: Text(_error!, textAlign: TextAlign.center))
-            : _users.isEmpty
-              ? const Center(child: Text('Bir kullanıcı bulmak için arama yap.'))
-              : ListView.builder(
-                  itemCount: _users.length,
-                  itemBuilder: (context, index) {
-                    final user = _users[index];
-                    final name = _string(user['fullName'], 'Kullanıcı');
-                    return ListTile(
-                      leading: const CircleAvatar(child: Icon(Icons.person)),
-                      title: Text(name),
-                      subtitle: Text('@${_string(user['username'])}'),
-                      onTap: () => Navigator.pop(context, user),
-                    );
-                  },
-                ),
-        ),
-      ]),
+          const SizedBox(height: 10),
+          Expanded(
+            child: _loading
+                ? const Center(child: CircularProgressIndicator())
+                : _error != null
+                ? Center(child: Text(_error!, textAlign: TextAlign.center))
+                : _users.isEmpty
+                ? const Center(
+                    child: Text('Bir kullanıcı bulmak için arama yap.'),
+                  )
+                : ListView.builder(
+                    itemCount: _users.length,
+                    itemBuilder: (context, index) {
+                      final user = _users[index];
+                      final name = _string(user['fullName'], 'Kullanıcı');
+                      return ListTile(
+                        leading: const CircleAvatar(child: Icon(Icons.person)),
+                        title: Text(name),
+                        subtitle: Text('@${_string(user['username'])}'),
+                        onTap: () => Navigator.pop(context, user),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
     ),
-    actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Kapat'))],
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Kapat'),
+      ),
+    ],
   );
 }
 
@@ -2426,10 +3001,14 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<List<_Json>> _loadMessages() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) throw const KariyerApiException('Mesajlar için hesabına giriş yap.');
+    if (user == null)
+      throw const KariyerApiException('Mesajlar için hesabına giriş yap.');
     final token = await user.getIdToken();
     if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
-    return KariyerApi.conversationMessages(idToken: token, conversationId: widget.conversationId);
+    return KariyerApi.conversationMessages(
+      idToken: token,
+      conversationId: widget.conversationId,
+    );
   }
 
   Future<void> _sendMessage() async {
@@ -2440,15 +3019,23 @@ class _ChatPageState extends State<ChatPage> {
     setState(() => _sending = true);
     try {
       final token = await user.getIdToken();
-      if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
-      await KariyerApi.sendMessage(idToken: token, conversationId: widget.conversationId, text: text);
+      if (token == null)
+        throw const KariyerApiException('Oturum yenilenemedi.');
+      await KariyerApi.sendMessage(
+        idToken: token,
+        conversationId: widget.conversationId,
+        text: text,
+      );
       if (!mounted) return;
       _controller.clear();
       setState(() => _messages = _loadMessages());
     } catch (error) {
       if (!mounted) return;
-      final message = error is KariyerApiException ? error.message : 'Mesaj gönderilemedi.';
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      final message = error is KariyerApiException
+          ? error.message
+          : 'Mesaj gönderilemedi.';
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -2469,25 +3056,56 @@ class _ChatPageState extends State<ChatPage> {
           child: FutureBuilder<List<_Json>>(
             future: _messages,
             builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
-              if (snapshot.hasError) return Center(child: TextButton.icon(onPressed: () => setState(() => _messages = _loadMessages()), icon: const Icon(Icons.refresh), label: const Text('Mesajlar yüklenemedi. Yeniden dene.')));
+              if (snapshot.connectionState != ConnectionState.done)
+                return const Center(child: CircularProgressIndicator());
+              if (snapshot.hasError)
+                return Center(
+                  child: TextButton.icon(
+                    onPressed: () =>
+                        setState(() => _messages = _loadMessages()),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Mesajlar yüklenemedi. Yeniden dene.'),
+                  ),
+                );
               final messages = snapshot.data ?? const <_Json>[];
-              if (messages.isEmpty) return const Center(child: Text('Bu sohbette henüz mesaj yok.'));
-              return ListView(padding: const EdgeInsets.all(16), children: [
-                for (final message in messages)
-                  Align(
-                    alignment: message['isMine'] == true ? Alignment.centerRight : Alignment.centerLeft,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .76),
-                      child: Container(
-                        margin: const EdgeInsets.only(bottom: 9),
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(color: message['isMine'] == true ? _blue : const Color(0xFFE8EEF9), borderRadius: BorderRadius.circular(14)),
-                        child: Text(_string(message['text']), style: TextStyle(color: message['isMine'] == true ? Colors.white : _ink)),
+              if (messages.isEmpty)
+                return const Center(
+                  child: Text('Bu sohbette henüz mesaj yok.'),
+                );
+              return ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  for (final message in messages)
+                    Align(
+                      alignment: message['isMine'] == true
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: MediaQuery.sizeOf(context).width * .76,
+                        ),
+                        child: Container(
+                          margin: const EdgeInsets.only(bottom: 9),
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: message['isMine'] == true
+                                ? _blue
+                                : const Color(0xFFE8EEF9),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Text(
+                            _string(message['text']),
+                            style: TextStyle(
+                              color: message['isMine'] == true
+                                  ? Colors.white
+                                  : _ink,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-              ]);
+                ],
+              );
             },
           ),
         ),
@@ -2503,7 +3121,13 @@ class _ChatPageState extends State<ChatPage> {
               ),
               IconButton(
                 onPressed: _sending ? null : _sendMessage,
-                icon: _sending ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.send, color: _blue),
+                icon: _sending
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.send, color: _blue),
               ),
             ],
           ),
@@ -2525,7 +3149,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   Future<List<_Json>> _load() async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) throw const KariyerApiException('Bildirimleri görmek için giriş yap.');
+    if (user == null)
+      throw const KariyerApiException('Bildirimleri görmek için giriş yap.');
     final token = await user.getIdToken();
     if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
     return KariyerApi.notifications(idToken: token);
@@ -2541,15 +3166,25 @@ class _NotificationsPageState extends State<NotificationsPage> {
           return const Center(child: CircularProgressIndicator());
         }
         if (snapshot.hasError) {
-          return Center(child: TextButton.icon(
-            onPressed: () => setState(() => _notifications = _load()),
-            icon: const Icon(Icons.refresh), label: const Text('Bildirimler alınamadı. Yeniden dene.'),
-          ));
+          return Center(
+            child: TextButton.icon(
+              onPressed: () => setState(() => _notifications = _load()),
+              icon: const Icon(Icons.refresh),
+              label: const Text('Bildirimler alınamadı. Yeniden dene.'),
+            ),
+          );
         }
         final entries = snapshot.data ?? const <_Json>[];
-        if (entries.isEmpty) return const Center(child: Text('Henüz bildirimin yok.'));
+        if (entries.isEmpty)
+          return const Center(child: Text('Henüz bildirimin yok.'));
         return RefreshIndicator(
-          onRefresh: () async { final next = _load(); setState(() => _notifications = next); try { await next; } catch (_) {} },
+          onRefresh: () async {
+            final next = _load();
+            setState(() => _notifications = next);
+            try {
+              await next;
+            } catch (_) {}
+          },
           child: ListView.separated(
             physics: const AlwaysScrollableScrollPhysics(),
             itemCount: entries.length,
@@ -2560,11 +3195,30 @@ class _NotificationsPageState extends State<NotificationsPage> {
               final post = _asMap(item['post']);
               final who = _string(actor['fullName'], 'Bir kullanıcı');
               final type = _string(item['type']);
-              final text = type == 'like' ? 'gönderini beğendi' : type == 'comment' ? 'gönderine yorum yaptı' : 'sana mesaj gönderdi';
+              final text = type == 'like'
+                  ? 'gönderini beğendi'
+                  : type == 'comment'
+                  ? 'gönderine yorum yaptı'
+                  : type == 'follow'
+                  ? 'seni takip etmeye başladı'
+                  : 'sana mesaj gönderdi';
               return ListTile(
-                leading: CircleAvatar(child: Icon(type == 'like' ? Icons.favorite : type == 'message' ? Icons.chat_bubble : Icons.mode_comment, color: type == 'like' ? Colors.pink : _blue)),
+                leading: CircleAvatar(
+                  child: Icon(
+                    type == 'like'
+                        ? Icons.favorite
+                        : type == 'message'
+                        ? Icons.chat_bubble
+                        : Icons.mode_comment,
+                    color: type == 'like' ? Colors.pink : _blue,
+                  ),
+                ),
                 title: Text('$who $text'),
-                subtitle: Text(_string(post['content']).isEmpty ? _timeAgo(item['createdAt']) : '${_string(post['content'])} · ${_timeAgo(item['createdAt'])}'),
+                subtitle: Text(
+                  _string(post['content']).isEmpty
+                      ? _timeAgo(item['createdAt'])
+                      : '${_string(post['content'])} · ${_timeAgo(item['createdAt'])}',
+                ),
               );
             },
           ),
@@ -2598,7 +3252,6 @@ class _SettingsPageState extends State<SettingsPage> {
   late bool _dark = widget.dark;
   late bool _highContrast = widget.highContrast;
   late String _colorBlindMode = widget.colorBlindMode;
-  bool _notifications = true;
 
   void _setTheme(bool value) {
     setState(() => _dark = value);
@@ -2625,9 +3278,12 @@ class _SettingsPageState extends State<SettingsPage> {
         _SettingsTile(
           icon: Icons.person_outline,
           title: 'Hesap Ayarları',
+          subtitle: 'Hesap bilgilerini görüntüle',
           onTap: () => Navigator.push(
             context,
-            MaterialPageRoute<void>(builder: (_) => const AuthPage()),
+            MaterialPageRoute<void>(
+              builder: (_) => const AccountSettingsPage(),
+            ),
           ),
         ),
         _SettingsTile(
@@ -2638,16 +3294,11 @@ class _SettingsPageState extends State<SettingsPage> {
             MaterialPageRoute<void>(builder: (_) => const PasswordResetPage()),
           ),
         ),
-        const _SectionLabel('GÖRÜNÜM VE ERİŞİLEBİLİRLİK'),
-        SwitchListTile(
-          secondary: const Icon(Icons.palette_outlined),
-          title: const Text('Tema (Açık/Koyu)'),
-          value: _dark,
-          onChanged: _setTheme,
-        ),
+        const _SectionLabel('ERİŞİLEBİLİRLİK'),
         _SettingsTile(
           icon: Icons.accessibility_new,
           title: 'Erişilebilirlik',
+          subtitle: 'Tema, kontrast ve renk seçenekleri',
           onTap: () => Navigator.push<void>(
             context,
             MaterialPageRoute<void>(
@@ -2663,18 +3314,26 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
         const _SectionLabel('TERCİHLER'),
-        SwitchListTile(
-          secondary: const Icon(Icons.notifications_outlined),
-          title: const Text('Bildirimler'),
-          value: _notifications,
-          onChanged: (value) => setState(() => _notifications = value),
+        _SettingsTile(
+          icon: Icons.notifications_outlined,
+          title: 'Bildirimler',
+          subtitle: 'Beğeni, yorum ve mesaj bildirimleri',
+          onTap: () => Navigator.push<void>(
+            context,
+            MaterialPageRoute<void>(
+              builder: (_) => const NotificationPreferencesPage(),
+            ),
+          ),
         ),
         _SettingsTile(
           icon: Icons.privacy_tip_outlined,
           title: 'Gizlilik',
-          onTap: () => _showInfo(
+          subtitle: 'Profil görünürlüğü ve mesaj izinleri',
+          onTap: () => Navigator.push<void>(
             context,
-            'Gizlilik tercihleri bu prototipte yerel olarak gösterilir.',
+            MaterialPageRoute<void>(
+              builder: (_) => const PrivacySettingsPage(),
+            ),
           ),
         ),
         const _SectionLabel('DİĞER'),
@@ -2684,15 +3343,164 @@ class _SettingsPageState extends State<SettingsPage> {
           onTap: () =>
               _showInfo(context, 'Destek bağlantısı henüz tanımlanmamış.'),
         ),
-        ListTile(
-          leading: const Icon(Icons.logout),
-          title: const Text('Çıkış Yap'),
-          onTap: () async {
-            await FirebaseAuth.instance.signOut();
-            if (context.mounted) {
-              Navigator.of(context).popUntil((route) => route.isFirst);
-            }
-          },
+      ],
+    ),
+  );
+}
+
+class AccountSettingsPage extends StatelessWidget {
+  const AccountSettingsPage({super.key});
+  @override
+  Widget build(BuildContext context) {
+    final user = FirebaseAuth.instance.currentUser;
+    final providers =
+        user?.providerData
+            .map(
+              (item) => switch (item.providerId) {
+                'google.com' => 'Google',
+                'github.com' => 'GitHub',
+                'password' => 'E-posta ve şifre',
+                _ => item.providerId,
+              },
+            )
+            .toSet()
+            .join(', ') ??
+        'Bağlı hesap yok';
+    return Scaffold(
+      appBar: AppBar(title: const Text('Hesap Ayarları')),
+      body: ListView(
+        padding: const EdgeInsets.all(18),
+        children: [
+          const _SectionLabel('HESAP BİLGİLERİ'),
+          Card(
+            child: Column(
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.person_outline, color: _blue),
+                  title: const Text('Ad'),
+                  subtitle: Text(user?.displayName ?? 'Ad bilgisi yok'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.email_outlined, color: _blue),
+                  title: const Text('E-posta'),
+                  subtitle: Text(user?.email ?? 'E-posta bağlı değil'),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.link, color: _blue),
+                  title: const Text('Bağlı giriş yöntemleri'),
+                  subtitle: Text(providers),
+                ),
+              ],
+            ),
+          ),
+          const _SectionLabel('GÜVENLİK'),
+          _SettingsTile(
+            icon: Icons.lock_outline,
+            title: 'Güvenlik ve Şifre',
+            subtitle: 'Şifre kurtarma seçenekleri',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => const PasswordResetPage(),
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          OutlinedButton.icon(
+            onPressed: user == null
+                ? null
+                : () async {
+                    await FirebaseAuth.instance.signOut();
+                    if (context.mounted)
+                      Navigator.of(context).popUntil((route) => route.isFirst);
+                  },
+            icon: const Icon(Icons.logout),
+            label: const Text('Hesaptan çıkış yap'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class NotificationPreferencesPage extends StatefulWidget {
+  const NotificationPreferencesPage({super.key});
+  @override
+  State<NotificationPreferencesPage> createState() =>
+      _NotificationPreferencesPageState();
+}
+
+class _NotificationPreferencesPageState
+    extends State<NotificationPreferencesPage> {
+  bool _likes = true, _comments = true, _messages = true;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Bildirimler')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'Hangi etkinlikler için bildirim alacağını seç.',
+          style: TextStyle(color: _muted),
+        ),
+        const SizedBox(height: 12),
+        SwitchListTile(
+          value: _likes,
+          onChanged: (value) => setState(() => _likes = value),
+          secondary: const Icon(Icons.favorite_outline),
+          title: const Text('Beğeniler'),
+        ),
+        SwitchListTile(
+          value: _comments,
+          onChanged: (value) => setState(() => _comments = value),
+          secondary: const Icon(Icons.mode_comment_outlined),
+          title: const Text('Yorumlar'),
+        ),
+        SwitchListTile(
+          value: _messages,
+          onChanged: (value) => setState(() => _messages = value),
+          secondary: const Icon(Icons.chat_bubble_outline),
+          title: const Text('Mesajlar'),
+        ),
+      ],
+    ),
+  );
+}
+
+class PrivacySettingsPage extends StatefulWidget {
+  const PrivacySettingsPage({super.key});
+  @override
+  State<PrivacySettingsPage> createState() => _PrivacySettingsPageState();
+}
+
+class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
+  bool _publicProfile = true, _allowMessages = true;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Gizlilik')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Text(
+          'Profilini ve sana kimlerin ulaşabileceğini yönet.',
+          style: TextStyle(color: _muted),
+        ),
+        const SizedBox(height: 12),
+        SwitchListTile(
+          value: _publicProfile,
+          onChanged: (value) => setState(() => _publicProfile = value),
+          secondary: const Icon(Icons.public),
+          title: const Text('Herkese açık profil'),
+          subtitle: const Text('Profilin diğer kullanıcılarca görülebilir.'),
+        ),
+        SwitchListTile(
+          value: _allowMessages,
+          onChanged: (value) => setState(() => _allowMessages = value),
+          secondary: const Icon(Icons.mark_chat_unread_outlined),
+          title: const Text('Mesaj isteği al'),
+          subtitle: const Text('Diğer kullanıcılar sohbet başlatabilir.'),
         ),
       ],
     ),
@@ -2807,10 +3615,21 @@ class _AccessibilitySettingsPageState extends State<AccessibilitySettingsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Tema Ayarları')),
+    appBar: AppBar(title: const Text('Erişilebilirlik')),
     body: ListView(
       padding: const EdgeInsets.only(top: 21, bottom: 24),
       children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(24, 0, 24, 14),
+          child: Text(
+            'Görünüm',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: _ink,
+            ),
+          ),
+        ),
         _option(
           label: 'Açık Tema',
           selected: !_dark,
@@ -2823,6 +3642,17 @@ class _AccessibilitySettingsPageState extends State<AccessibilitySettingsPage> {
           onTap: () => _setTheme(true),
         ),
         const SizedBox(height: 14),
+        const Padding(
+          padding: EdgeInsets.fromLTRB(24, 4, 24, 14),
+          child: Text(
+            'Renk ve kontrast',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: _ink,
+            ),
+          ),
+        ),
         _option(
           label: 'Yüksek Kontrast',
           selected: _highContrast,
@@ -2873,9 +3703,11 @@ class _SettingsTile extends StatelessWidget {
     required this.icon,
     required this.title,
     required this.onTap,
+    this.subtitle,
   });
   final IconData icon;
   final String title;
+  final String? subtitle;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Card(
@@ -2884,6 +3716,7 @@ class _SettingsTile extends StatelessWidget {
     child: ListTile(
       leading: Icon(icon, color: _blue),
       title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle!),
       trailing: const Icon(Icons.chevron_right),
       onTap: onTap,
     ),
@@ -3022,81 +3855,186 @@ class _AuthPageState extends State<AuthPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(_creating ? 'Hesap oluştur' : 'Giriş yap')),
-    body: ListView(
-      padding: const EdgeInsets.fromLTRB(24, 52, 24, 24),
-      children: [
-        Text(
-          _creating ? 'Hesap oluştur' : 'Tekrar hoş geldin',
-          textAlign: TextAlign.center,
-          style: const TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w700,
-            color: _ink,
-          ),
+    backgroundColor: const Color(0xFFF7F9FC),
+    appBar: AppBar(
+      backgroundColor: const Color(0xFFF7F9FC),
+      title: Text(_creating ? 'Hesap oluştur' : 'Giriş yap'),
+    ),
+    body: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
+          children: [
+            Container(
+              padding: const EdgeInsets.all(22),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: _line),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 54,
+                      height: 54,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE8EEFC),
+                        borderRadius: BorderRadius.circular(18),
+                      ),
+                      child: const Icon(
+                        Icons.code_rounded,
+                        color: _blue,
+                        size: 29,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    _creating ? 'BuildLab’a katıl' : 'Tekrar hoş geldin',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 25,
+                      fontWeight: FontWeight.w700,
+                      color: _ink,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _creating ? 'Hesabını oluştur ve projelerini paylaş.' : 'Projelerine ve topluluğuna kaldığın yerden devam et.',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: _muted, height: 1.4),
+                  ),
+                  const SizedBox(height: 26),
+                  const Text(
+                    'E-posta',
+                    style: TextStyle(fontWeight: FontWeight.w600, color: _ink),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _email,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: InputDecoration(
+                      hintText: 'ornek@eposta.com',
+                      prefixIcon: const Icon(Icons.mail_outline),
+                      filled: true,
+                      fillColor: const Color(0xFFFAFBFD),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: _line),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Şifre',
+                    style: TextStyle(fontWeight: FontWeight.w600, color: _ink),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: _password,
+                    obscureText: true,
+                    decoration: InputDecoration(
+                      hintText: 'Şifreni yaz',
+                      prefixIcon: const Icon(Icons.lock_outline),
+                      filled: true,
+                      fillColor: const Color(0xFFFAFBFD),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: const BorderSide(color: _line),
+                      ),
+                    ),
+                  ),
+                  if (!_creating)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => Navigator.push(
+                          context,
+                          MaterialPageRoute<void>(
+                            builder: (_) => const PasswordResetPage(),
+                          ),
+                        ),
+                        child: const Text('Şifremi unuttum'),
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(50),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    onPressed: _busy
+                        ? null
+                        : () => _runProviderSignIn(_emailCredential),
+                    child: Text(_creating ? 'Hesap oluştur' : 'Giriş yap'),
+                  ),
+                  const SizedBox(height: 22),
+                  const Row(
+                    children: [
+                      Expanded(child: Divider()),
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 12),
+                        child: Text('ya da', style: TextStyle(color: _muted)),
+                      ),
+                      Expanded(child: Divider()),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      side: const BorderSide(color: _line),
+                    ),
+                    onPressed: _busy
+                        ? null
+                        : () => _runProviderSignIn(_googleCredential),
+                    icon: const Icon(Icons.g_mobiledata, size: 27),
+                    label: const Text('Google ile devam et'),
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size.fromHeight(48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      side: const BorderSide(color: _line),
+                    ),
+                    onPressed: _busy
+                        ? null
+                        : () => _runProviderSignIn(_githubCredential),
+                    icon: const Icon(Icons.code),
+                    label: const Text('GitHub ile devam et'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextButton(
+                    onPressed: () => setState(() => _creating = !_creating),
+                    child: Text(
+                      _creating
+                          ? 'Zaten hesabın var mı? Giriş yap'
+                          : 'Yeni misin? Hesap oluştur',
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
-        Text(
-          _creating
-              ? 'Uygulamaya kaydolmak için e-posta adresinizi girin'
-              : 'Devam etmek için giriş bilgilerini girin',
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: _muted),
-        ),
-        const SizedBox(height: 32),
-        TextField(
-          controller: _email,
-          keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(
-            hintText: 'email@domain.com',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _password,
-          obscureText: true,
-          decoration: const InputDecoration(
-            hintText: 'Şifre',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 12),
-        FilledButton(
-          onPressed: _busy ? null : () => _runProviderSignIn(_emailCredential),
-          child: Text(_creating ? 'Hesap oluştur' : 'Giriş yap'),
-        ),
-        const SizedBox(height: 20),
-        const Center(
-          child: Text('ya da', style: TextStyle(color: _muted)),
-        ),
-        const SizedBox(height: 16),
-        OutlinedButton.icon(
-          onPressed: _busy ? null : () => _runProviderSignIn(_googleCredential),
-          icon: const Icon(Icons.g_mobiledata),
-          label: const Text('Google ile giriş yap'),
-        ),
-        OutlinedButton.icon(
-          onPressed: _busy ? null : () => _runProviderSignIn(_githubCredential),
-          icon: const Icon(Icons.code),
-          label: const Text('GitHub ile giriş yap'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(builder: (_) => const PasswordResetPage()),
-          ),
-          child: const Text('Şifremi unuttum'),
-        ),
-        TextButton(
-          onPressed: () => setState(() => _creating = !_creating),
-          child: Text(
-            _creating
-                ? 'Zaten hesabın var mı? Giriş yap'
-                : 'Hesabın yok mu? Hesap oluştur',
-          ),
-        ),
-      ],
+      ),
     ),
   );
 }
@@ -3128,7 +4066,11 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
     final phone = _phone.text.trim();
     if (phone.isEmpty || !phone.startsWith('+')) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Telefon numaranı ülke koduyla yaz. Örnek: +905xxxxxxxxx')),
+        const SnackBar(
+          content: Text(
+            'Telefon numaranı ülke koduyla yaz. Örnek: +905xxxxxxxxx',
+          ),
+        ),
       );
       return;
     }
@@ -3142,16 +4084,23 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
         await auth.verifyPhoneNumber(
           phoneNumber: phone,
           verificationCompleted: (credential) {
-            _showPhoneRecoveryError('Otomatik doğrulama desteklenmedi. SMS kodunu girerek devam et.');
+            _showPhoneRecoveryError(
+              'Otomatik doğrulama desteklenmedi. SMS kodunu girerek devam et.',
+            );
           },
           verificationFailed: (error) {
-            _showPhoneRecoveryError(error.code == 'invalid-phone-number'
-                ? 'Telefon numarası geçersiz. Ülke koduyla tekrar yaz.'
-                : 'SMS gönderilemedi. Firebase telefon doğrulamasını kontrol et.');
+            _showPhoneRecoveryError(
+              error.code == 'invalid-phone-number'
+                  ? 'Telefon numarası geçersiz. Ülke koduyla tekrar yaz.'
+                  : 'SMS gönderilemedi. Firebase telefon doğrulamasını kontrol et.',
+            );
           },
           codeSent: (verificationId, _) {
             if (!mounted) return;
-            setState(() { _verificationId = verificationId; _codeSent = true; });
+            setState(() {
+              _verificationId = verificationId;
+              _codeSent = true;
+            });
           },
           codeAutoRetrievalTimeout: (verificationId) {
             if (mounted) setState(() => _verificationId = verificationId);
@@ -3159,24 +4108,32 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
         );
       }
       if (mounted && _codeSent) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('SMS kodu gönderildi.')));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('SMS kodu gönderildi.')));
       }
     } on FirebaseAuthException catch (error) {
-      _showPhoneRecoveryError(error.code == 'too-many-requests'
-          ? 'Çok fazla kod istendi. Biraz bekleyip tekrar dene.'
-          : 'SMS gönderilemedi. Telefon numaranı ve Firebase ayarlarını kontrol et.');
+      _showPhoneRecoveryError(
+        error.code == 'too-many-requests'
+            ? 'Çok fazla kod istendi. Biraz bekleyip tekrar dene.'
+            : 'SMS gönderilemedi. Telefon numaranı ve Firebase ayarlarını kontrol et.',
+      );
     } finally {
       if (mounted) setState(() => _sending = false);
     }
   }
 
   void _showPhoneRecoveryError(String message) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    if (mounted)
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _verifyCodeAndUpdatePassword() async {
     if (_code.text.trim().isEmpty || _newPassword.text.length < 6) {
-      _showPhoneRecoveryError('SMS kodunu yaz ve en az 6 karakterli yeni bir şifre belirle.');
+      _showPhoneRecoveryError(
+        'SMS kodunu yaz ve en az 6 karakterli yeni bir şifre belirle.',
+      );
       return;
     }
     setState(() => _sending = true);
@@ -3190,7 +4147,8 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
               ),
             );
       final user = credential.user;
-      final hasPasswordAccount = user?.providerData.any((p) => p.providerId == 'password') ?? false;
+      final hasPasswordAccount =
+          user?.providerData.any((p) => p.providerId == 'password') ?? false;
       if (user == null || !hasPasswordAccount) {
         await FirebaseAuth.instance.signOut();
         throw FirebaseAuthException(code: 'phone-not-linked');
@@ -3198,16 +4156,25 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
       await user.updatePassword(_newPassword.text);
       await FirebaseAuth.instance.signOut();
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Şifren değiştirildi. Yeni şifrenle giriş yapabilirsin.')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Şifren değiştirildi. Yeni şifrenle giriş yapabilirsin.',
+            ),
+          ),
+        );
         Navigator.pop(context);
       }
     } on FirebaseAuthException catch (error) {
-      _showPhoneRecoveryError(error.code == 'phone-not-linked'
-          ? 'Bu telefon mevcut e-posta/şifre hesabına bağlı değil. Hesap ayarlarından önce telefonunu doğrulamalısın.'
-          : error.code == 'invalid-verification-code'
-              ? 'SMS kodu yanlış veya süresi dolmuş.'
-              : 'Şifre değiştirilemedi. Kodu ve hesap bağlantısını kontrol et.');
-      if (FirebaseAuth.instance.currentUser != null) await FirebaseAuth.instance.signOut();
+      _showPhoneRecoveryError(
+        error.code == 'phone-not-linked'
+            ? 'Bu telefon mevcut e-posta/şifre hesabına bağlı değil. Hesap ayarlarından önce telefonunu doğrulamalısın.'
+            : error.code == 'invalid-verification-code'
+            ? 'SMS kodu yanlış veya süresi dolmuş.'
+            : 'Şifre değiştirilemedi. Kodu ve hesap bağlantısını kontrol et.',
+      );
+      if (FirebaseAuth.instance.currentUser != null)
+        await FirebaseAuth.instance.signOut();
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -3216,21 +4183,74 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Şifre sıfırlama')),
-    body: ListView(padding: const EdgeInsets.fromLTRB(24, 80, 24, 24), children: [
-      const Text('Şifreni mi unuttun?', textAlign: TextAlign.center, style: TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: _ink)),
-      const SizedBox(height: 8),
-      Text(_codeSent ? 'Telefonuna gelen kodu ve yeni şifreni gir.' : 'Hesabına bağlı telefon numarana SMS kodu gönderelim.', textAlign: TextAlign.center, style: const TextStyle(color: _muted)),
-      const SizedBox(height: 28),
-      if (!_codeSent) TextField(controller: _phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Telefon (+90...)', border: OutlineInputBorder())),
-      if (_codeSent) ...[
-        TextField(controller: _code, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'SMS kodu', border: OutlineInputBorder())),
-        const SizedBox(height: 12),
-        TextField(controller: _newPassword, obscureText: true, decoration: const InputDecoration(labelText: 'Yeni şifre', border: OutlineInputBorder())),
+    body: ListView(
+      padding: const EdgeInsets.fromLTRB(24, 80, 24, 24),
+      children: [
+        const Text(
+          'Şifreni mi unuttun?',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            color: _ink,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _codeSent
+              ? 'Telefonuna gelen kodu ve yeni şifreni gir.'
+              : 'Hesabına bağlı telefon numarana SMS kodu gönderelim.',
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: _muted),
+        ),
+        const SizedBox(height: 28),
+        if (!_codeSent)
+          TextField(
+            controller: _phone,
+            keyboardType: TextInputType.phone,
+            decoration: const InputDecoration(
+              labelText: 'Telefon (+90...)',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        if (_codeSent) ...[
+          TextField(
+            controller: _code,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              labelText: 'SMS kodu',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _newPassword,
+            obscureText: true,
+            decoration: const InputDecoration(
+              labelText: 'Yeni şifre',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        FilledButton(
+          onPressed: _sending
+              ? null
+              : (_codeSent ? _verifyCodeAndUpdatePassword : _sendCode),
+          child: Text(
+            _sending
+                ? 'Bekle...'
+                : _codeSent
+                ? 'Şifreyi değiştir'
+                : 'SMS kodu gönder',
+          ),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Giriş ekranına dön'),
+        ),
       ],
-      const SizedBox(height: 14),
-      FilledButton(onPressed: _sending ? null : (_codeSent ? _verifyCodeAndUpdatePassword : _sendCode), child: Text(_sending ? 'Bekle...' : _codeSent ? 'Şifreyi değiştir' : 'SMS kodu gönder')),
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Giriş ekranına dön')),
-    ]),
+    ),
   );
 }
 
@@ -3557,6 +4577,7 @@ String _timeAgo(dynamic value) {
   if (elapsed.inHours < 24) return '${elapsed.inHours} sa önce';
   return '${elapsed.inDays} gün önce';
 }
+
 String _postId(_Json post, int index) =>
     _string(post['_id'] ?? post['id'], 'post-$index');
 
