@@ -933,7 +933,17 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
       throw const KariyerApiException('Profili görmek için giriş yap.');
     final token = await user.getIdToken();
     if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
-    return KariyerApi.userProfile(idToken: token, userId: widget.userId);
+    final profile = await KariyerApi.userProfile(idToken: token, userId: widget.userId);
+    if (profile['isSelf'] == true) return profile;
+    try {
+      final me = await KariyerApi.mySocial(idToken: token);
+      if (_string(me['_id']) == widget.userId) {
+        return {...profile, 'isSelf': true};
+      }
+    } on KariyerApiException {
+      // Older servers may not have the social endpoint yet.
+    }
+    return profile;
   }
 
   Future<void> _follow(_Json profile) async {
