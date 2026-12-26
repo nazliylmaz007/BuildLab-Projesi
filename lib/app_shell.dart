@@ -957,7 +957,8 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
 
   Future<void> _follow(_Json profile) async {
     final user = FirebaseAuth.instance.currentUser;
-    if (user == null) return;
+    if (user == null || profile['isSelf'] == true || _busy) return;
+    final desired = profile['followed'] != true;
     setState(() => _busy = true);
     try {
       final token = await user.getIdToken();
@@ -966,13 +967,30 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
       final result = await KariyerApi.toggleFollow(
         idToken: token,
         userId: widget.userId,
-        followed: profile['followed'] != true,
+        followed: desired,
       );
       if (result['followed'] is! bool) {
         throw const KariyerApiException('Takip durumu sunucudan alınamadı.');
       }
-      if (mounted) setState(() => _profile = _load());
+      if (mounted) {
+        setState(() => _profile = Future.value({...profile, 'followed': result['followed']}));
+      }
     } catch (error) {
+      // A request can finish on the server even if its response was lost.
+      // Check the saved state before reporting failure.
+      try {
+        final token = await user.getIdToken();
+        if (token != null) {
+          final current = await KariyerApi.userProfile(idToken: token, userId: widget.userId);
+          if (current['followed'] == desired) {
+            if (mounted) setState(() => _profile = Future.value(current));
+            return;
+          }
+          if (mounted) setState(() => _profile = Future.value(current));
+        }
+      } catch (_) {
+        // Keep the original error when the saved state cannot be checked.
+      }
       if (mounted)
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
