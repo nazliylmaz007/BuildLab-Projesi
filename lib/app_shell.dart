@@ -941,7 +941,7 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
     final prefix = emailPart.length > 18 ? emailPart.substring(0, 18) : emailPart;
     final uid = user.uid;
     final suffix = uid.length > 6 ? uid.substring(uid.length - 6) : uid;
-    if (prefix.isNotEmpty && _string(profile['username']) == '${prefix}_$suffix') {
+    if (prefix.isNotEmpty && _string(profile['username']).toLowerCase() == '${prefix}_$suffix'.toLowerCase()) {
       return {...profile, 'isSelf': true};
     }
     try {
