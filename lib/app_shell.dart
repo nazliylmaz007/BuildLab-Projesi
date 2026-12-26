@@ -254,11 +254,11 @@ class _FeedPageState extends State<FeedPage> {
     _future = KariyerApi.records('/api/posts');
   }
 
-  void reload() => setState(() => _future = KariyerApi.records('/api/posts'));
+  void reload() => setState(() { _future = KariyerApi.records('/api/posts'); });
 
   Future<void> _refresh() async {
     final request = KariyerApi.records('/api/posts');
-    setState(() => _future = request);
+    setState(() { _future = request; });
     try {
       await request;
     } catch (_) {
@@ -744,19 +744,21 @@ class _ExplorePageState extends State<ExplorePage> {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => Material(
+    type: MaterialType.transparency,
+    child: Column(
     children: [
       _PageHeader(title: 'Keşfet'),
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
         child: TextField(
           controller: _search,
-          onSubmitted: (_) => setState(() => _future = _load()),
+          onSubmitted: (_) => setState(() { _future = _load(); }),
           decoration: InputDecoration(
             hintText: 'Teknoloji, alan veya kullanıcı ara...',
             prefixIcon: const Icon(Icons.search),
             suffixIcon: IconButton(
-              onPressed: () => setState(() => _future = _load()),
+              onPressed: () => setState(() { _future = _load(); }),
               icon: const Icon(Icons.arrow_forward),
             ),
             filled: true,
@@ -850,6 +852,7 @@ class _ExplorePageState extends State<ExplorePage> {
         ),
       ),
     ],
+    ),
   );
 }
 
@@ -973,9 +976,11 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
         throw const KariyerApiException('Takip durumu sunucudan alınamadı.');
       }
       if (mounted) {
-        setState(() => _profile = Future.value({...profile, 'followed': result['followed']}));
+        setState(() { _profile = Future.value({...profile, 'followed': result['followed']}); });
       }
-    } catch (error) {
+    } catch (error, stackTrace) {
+      debugPrint('Takip hatası (${error.runtimeType})');
+      debugPrintStack(stackTrace: stackTrace);
       // A request can finish on the server even if its response was lost.
       // Check the saved state before reporting failure.
       try {
@@ -983,10 +988,10 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
         if (token != null) {
           final current = await KariyerApi.userProfile(idToken: token, userId: widget.userId);
           if (current['followed'] == desired) {
-            if (mounted) setState(() => _profile = Future.value(current));
+            if (mounted) setState(() { _profile = Future.value(current); });
             return;
           }
-          if (mounted) setState(() => _profile = Future.value(current));
+          if (mounted) setState(() { _profile = Future.value(current); });
         }
       } catch (_) {
         // Keep the original error when the saved state cannot be checked.
@@ -997,7 +1002,9 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
             content: Text(
               error is KariyerApiException
                   ? error.message
-                  : 'Takip işlemi yapılamadı.',
+                  : error is FirebaseException
+                      ? 'Oturum doğrulanamadı (${error.code}). Çıkış yapıp yeniden giriş yap.'
+                      : 'Takip işlemi tamamlanamadı (${error.runtimeType}).',
             ),
           ),
         );
@@ -1088,7 +1095,7 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
         if (snapshot.hasError)
           return Center(
             child: TextButton.icon(
-              onPressed: () => setState(() => _profile = _load()),
+              onPressed: () => setState(() { _profile = _load(); }),
               icon: const Icon(Icons.refresh),
               label: const Text('Profil yüklenemedi. Yeniden dene.'),
             ),
@@ -1322,7 +1329,7 @@ class _ProjectsPageState extends State<ProjectsPage> {
         liveUrl: result['liveUrl'] as String,
       );
       if (!mounted) return;
-      setState(() => _future = KariyerApi.records('/api/projects'));
+      setState(() { _future = KariyerApi.records('/api/projects'); });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Proje sunucuya kaydedildi.')),
       );
@@ -1824,10 +1831,10 @@ class _ProfilePageState extends State<ProfilePage> {
       _recentLocalPosts.removeWhere((item) => _string(item['_id']) == id);
     }
     _recentLocalPosts.insert(0, post);
-    if (mounted) setState(() => _myPosts = Future.value(_mergePosts(const [])));
+    if (mounted) setState(() { _myPosts = Future.value(_mergePosts(const [])); });
   }
 
-  void reloadPosts() => setState(() => _myPosts = _loadMyPosts());
+  void reloadPosts() => setState(() { _myPosts = _loadMyPosts(); });
 
   @override
   void dispose() {
@@ -1930,7 +1937,7 @@ class _ProfilePageState extends State<ProfilePage> {
         FutureBuilder<_Json>(
           future: _social,
           builder: (context, snapshot) {
-            if (snapshot.hasError) return TextButton(onPressed: () => setState(() => _social = _loadSocial()), child: const Text('Takip bilgilerini yeniden yükle'));
+            if (snapshot.hasError) return TextButton(onPressed: () => setState(() { _social = _loadSocial(); }), child: const Text('Takip bilgilerini yeniden yükle'));
             final social = snapshot.data ?? const <String, dynamic>{};
             return Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -1957,7 +1964,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 ),
               ),
               TextButton.icon(
-                onPressed: () => setState(() => _myPosts = _loadMyPosts()),
+                onPressed: () => setState(() { _myPosts = _loadMyPosts(); }),
                 icon: const Icon(Icons.refresh, size: 18),
                 label: const Text('Yenile'),
               ),
@@ -1978,7 +1985,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 padding: const EdgeInsets.all(22),
                 child: Center(
                   child: TextButton.icon(
-                    onPressed: () => setState(() => _myPosts = _loadMyPosts()),
+                    onPressed: () => setState(() { _myPosts = _loadMyPosts(); }),
                     icon: const Icon(Icons.refresh),
                     label: const Text('Gönderiler yüklenemedi. Yeniden dene.'),
                   ),
@@ -2018,7 +2025,7 @@ class _ProfilePageState extends State<ProfilePage> {
                             ),
                           ).then((_) {
                             if (mounted)
-                              setState(() => _myPosts = _loadMyPosts());
+                              setState(() { _myPosts = _loadMyPosts(); });
                           }),
                       onOpen: () =>
                           Navigator.push<void>(
@@ -2033,7 +2040,7 @@ class _ProfilePageState extends State<ProfilePage> {
                             ),
                           ).then((_) {
                             if (mounted)
-                              setState(() => _myPosts = _loadMyPosts());
+                              setState(() { _myPosts = _loadMyPosts(); });
                           }),
                     ),
                   ),
@@ -2673,7 +2680,7 @@ class _MessagesPageState extends State<MessagesPage> {
           ),
         ),
       );
-      if (mounted) setState(() => _conversations = _loadConversations());
+      if (mounted) setState(() { _conversations = _loadConversations(); });
     } catch (error) {
       if (!mounted) return;
       final message = error is KariyerApiException
@@ -2754,7 +2761,7 @@ class _MessagesPageState extends State<MessagesPage> {
                 return Center(
                   child: TextButton.icon(
                     onPressed: () =>
-                        setState(() => _conversations = _loadConversations()),
+                        setState(() { _conversations = _loadConversations(); }),
                     icon: const Icon(Icons.refresh),
                     label: const Text('Mesajlar alınamadı. Yeniden dene.'),
                   ),
@@ -2815,7 +2822,7 @@ class _MessagesPageState extends State<MessagesPage> {
                         ),
                       ).whenComplete(() {
                         if (mounted)
-                          setState(() => _conversations = _loadConversations());
+                          setState(() { _conversations = _loadConversations(); });
                       });
                     },
                     child: SizedBox(
@@ -3072,7 +3079,7 @@ class _ChatPageState extends State<ChatPage> {
       );
       if (!mounted) return;
       _controller.clear();
-      setState(() => _messages = _loadMessages());
+      setState(() { _messages = _loadMessages(); });
     } catch (error) {
       if (!mounted) return;
       final message = error is KariyerApiException
@@ -3106,7 +3113,7 @@ class _ChatPageState extends State<ChatPage> {
                 return Center(
                   child: TextButton.icon(
                     onPressed: () =>
-                        setState(() => _messages = _loadMessages()),
+                        setState(() { _messages = _loadMessages(); }),
                     icon: const Icon(Icons.refresh),
                     label: const Text('Mesajlar yüklenemedi. Yeniden dene.'),
                   ),
@@ -3212,7 +3219,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         if (snapshot.hasError) {
           return Center(
             child: TextButton.icon(
-              onPressed: () => setState(() => _notifications = _load()),
+              onPressed: () => setState(() { _notifications = _load(); }),
               icon: const Icon(Icons.refresh),
               label: const Text('Bildirimler alınamadı. Yeniden dene.'),
             ),
@@ -3224,7 +3231,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         return RefreshIndicator(
           onRefresh: () async {
             final next = _load();
-            setState(() => _notifications = next);
+            setState(() { _notifications = next; });
             try {
               await next;
             } catch (_) {}
@@ -3504,7 +3511,7 @@ class _NotificationPreferencesPageState
         ),
         SwitchListTile(
           value: _messages,
-          onChanged: (value) => setState(() => _messages = value),
+          onChanged: (value) => setState(() { _messages = value; }),
           secondary: const Icon(Icons.chat_bubble_outline),
           title: const Text('Mesajlar'),
         ),

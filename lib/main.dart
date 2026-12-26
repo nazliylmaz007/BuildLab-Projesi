@@ -294,7 +294,7 @@ class _KariyerKesfetSayfasiState extends State<KariyerKesfetSayfasi> {
                     return _YuklemeHatasi(
                       mesaj: snapshot.error.toString(),
                       yenidenDene: () =>
-                          setState(() => _kariyerler = _kariyerleriYukle()),
+                          setState(() { _kariyerler = _kariyerleriYukle(); }),
                     );
                   }
                   final kariyerler = _filtrele(snapshot.data ?? const []);
