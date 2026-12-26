@@ -587,7 +587,8 @@ app.get("/api/users/me/social", requireFirebaseUser, async (req, res, next) => {
       .populate("followers", "fullName username avatarUrl role")
       .populate("following", "fullName username avatarUrl role")
       .lean();
-    return res.json(person);
+    if (!person) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
+    return res.json({ ...person, followersCount: person.followers.length });
   } catch (error) { return next(error); }
 });
 
@@ -606,6 +607,7 @@ app.get("/api/users/:id", requireFirebaseUser, async (req, res, next) => {
       ...person,
       isSelf: person._id.equals(req.buildlabUser._id),
       followed,
+      followersCount: person.followers.length,
       posts: posts.map((post) => ({
         ...post,
         isLiked: (post.likes || []).some((userId) => userId.equals(req.buildlabUser._id)),

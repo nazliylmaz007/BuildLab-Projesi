@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -101,6 +102,7 @@ class _AppShellState extends State<AppShell> {
       const MessagesPage(),
       ProfilePage(
         key: _profileKey,
+        active: _tab == 5,
         onSettings: () => _push(
           SettingsPage(
             dark: _dark,
@@ -974,7 +976,20 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
         throw const KariyerApiException('Takip durumu sunucudan alınamadı.');
       }
       if (mounted) {
-        setState(() { _profile = Future.value({...profile, 'followed': result['followed']}); });
+        setState(() {
+          _profile = Future.value({
+            ...profile,
+            'followed': result['followed'],
+            if (result['followersCount'] is num) 'followersCount': result['followersCount'],
+          });
+        });
+        // Refresh the actual follower list as well as the count returned by the server.
+        try {
+          final refreshed = await KariyerApi.userProfile(idToken: token, userId: widget.userId);
+          if (mounted) setState(() { _profile = Future.value(refreshed); });
+        } on KariyerApiException {
+          // Keep the confirmed count if refreshing the list fails.
+        }
       }
     } catch (error, stackTrace) {
       debugPrint('Takip hatası (${error.runtimeType})');
@@ -1166,7 +1181,7 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                _SocialStat(label: 'Takipçi', people: profile['followers'] as List? ?? const []),
+                _SocialStat(label: 'Takipçi', people: profile['followers'] as List? ?? const [], count: (profile['followersCount'] as num?)?.toInt()),
                 _SocialStat(label: 'Takip edilen', people: profile['following'] as List? ?? const []),
                 _ProfileStat(label: 'Gönderi', value: '${posts.length}'),
               ],
@@ -1242,9 +1257,10 @@ class _ProfileStat extends StatelessWidget {
 }
 
 class _SocialStat extends StatelessWidget {
-  const _SocialStat({required this.label, required this.people});
+  const _SocialStat({required this.label, required this.people, this.count});
   final String label;
   final List people;
+  final int? count;
 
   @override
   Widget build(BuildContext context) => TextButton(
@@ -1280,7 +1296,7 @@ class _SocialStat extends StatelessWidget {
         ),
       ),
     ),
-    child: _ProfileStat(label: label, value: '${people.length}'),
+    child: _ProfileStat(label: label, value: '${count ?? people.length}'),
   );
 }
 
@@ -1727,23 +1743,27 @@ class _ProjectFormState extends State<_ProjectForm> {
 }
 
 class ProfilePage extends StatefulWidget {
-  const ProfilePage({super.key, this.onSettings});
+  const ProfilePage({super.key, this.onSettings, this.active = false});
   final VoidCallback? onSettings;
+  final bool active;
   @override
   State<ProfilePage> createState() => _ProfilePageState();
 }
 
-class _ProfilePageState extends State<ProfilePage> {
+class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   User? _user;
   Future<_Json>? _social;
   String _bio = '';
   late Future<List<_Json>> _myPosts;
   final List<_Json> _recentLocalPosts = [];
   StreamSubscription<User?>? _authSubscription;
+  Timer? _socialRefreshTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _updateSocialTimer();
     if (Firebase.apps.isNotEmpty) {
       _user = FirebaseAuth.instance.currentUser;
       _social = _loadSocial();
@@ -1759,6 +1779,23 @@ class _ProfilePageState extends State<ProfilePage> {
     } else {
       _myPosts = Future.value(const <_Json>[]);
     }
+  }
+
+  void _updateSocialTimer() {
+    _socialRefreshTimer?.cancel();
+    if (!widget.active) return;
+    _socialRefreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted && Firebase.apps.isNotEmpty && FirebaseAuth.instance.currentUser != null &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        setState(() { _social = _loadSocial(); });
+      }
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant ProfilePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) _updateSocialTimer();
   }
 
   Future<_Json> _loadSocial() async {
@@ -1832,10 +1869,22 @@ class _ProfilePageState extends State<ProfilePage> {
     if (mounted) setState(() { _myPosts = Future.value(_mergePosts(const [])); });
   }
 
-  void reloadPosts() => setState(() { _myPosts = _loadMyPosts(); });
+  void reloadPosts() => setState(() {
+    _myPosts = _loadMyPosts();
+    if (Firebase.apps.isNotEmpty) _social = _loadSocial();
+  });
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted && Firebase.apps.isNotEmpty) {
+      setState(() { _social = _loadSocial(); });
+    }
+  }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _socialRefreshTimer?.cancel();
     _authSubscription?.cancel();
     super.dispose();
   }
@@ -3782,6 +3831,7 @@ class _AuthPageState extends State<AuthPage> {
   final _email = TextEditingController();
   final _password = TextEditingController();
   bool _creating = false;
+  bool _registrationPassword = false;
   bool _busy = false;
   static Future<void>? _googleSignInInitialization;
 
@@ -3819,6 +3869,16 @@ class _AuthPageState extends State<AuthPage> {
     return currentUser == null
         ? FirebaseAuth.instance.signInWithProvider(provider)
         : currentUser.linkWithProvider(provider);
+  }
+
+  Future<UserCredential> _appleCredential() {
+    final auth = FirebaseAuth.instance;
+    final provider = OAuthProvider('apple.com');
+    final user = auth.currentUser;
+    if (kIsWeb) {
+      return user == null ? auth.signInWithPopup(provider) : user.linkWithPopup(provider);
+    }
+    return user == null ? auth.signInWithProvider(provider) : user.linkWithProvider(provider);
   }
 
   Future<UserCredential> _emailCredential() async {
@@ -3902,190 +3962,226 @@ class _AuthPageState extends State<AuthPage> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFFF7F9FC),
-    appBar: AppBar(
-      backgroundColor: const Color(0xFFF7F9FC),
-      title: Text(_creating ? 'Hesap oluştur' : 'Giriş yap'),
+  static const _authBackground = Color(0xFFEBEFF3);
+  static const _authPrimary = Color(0xFF1E3A8A);
+  static const _authBorder = Color(0xFFCBD5E1);
+
+  void _continueRegistration() {
+    final email = _email.text.trim();
+    if (!email.contains('@') || !email.split('@').last.contains('.')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Geçerli bir e-posta adresi yaz.')),
+      );
+      return;
+    }
+    setState(() { _registrationPassword = true; });
+  }
+
+  void _switchMode() {
+    setState(() {
+      _creating = !_creating;
+      _registrationPassword = false;
+    });
+  }
+
+  Widget _authField({required bool password}) => TextField(
+    controller: password ? _password : _email,
+    obscureText: password,
+    keyboardType: password ? TextInputType.visiblePassword : TextInputType.emailAddress,
+    textInputAction: password ? TextInputAction.done : TextInputAction.next,
+    decoration: InputDecoration(
+      hintText: password ? '**********' : 'email@domain.com',
+      hintStyle: const TextStyle(color: _muted, fontSize: 14),
+      prefixIcon: _creating && !_registrationPassword ? null
+          : Icon(password ? Icons.lock_outline : Icons.mail_outline, size: 20, color: _muted),
+      filled: true,
+      fillColor: const Color(0xFFFAFBFC),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 16),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: _authBorder)),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: _authBorder)),
     ),
-    body: Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 480),
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
-          children: [
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(22),
-                border: Border.all(color: _line),
-              ),
+  );
+
+  Widget _authButton({required String label, required VoidCallback? onPressed, bool arrow = false}) =>
+    FilledButton(
+      style: FilledButton.styleFrom(
+        backgroundColor: _authPrimary,
+        foregroundColor: Colors.white,
+        minimumSize: const Size.fromHeight(52),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      ),
+      onPressed: _busy ? null : onPressed,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Center(child: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
+          if (arrow) Align(alignment: Alignment.centerRight, child: SvgPicture.asset('assets/auth/arrow.svg', width: 18, height: 18)),
+        ],
+      ),
+    );
+
+  Widget _providerButton(String label, String asset, VoidCallback action) => OutlinedButton(
+    style: OutlinedButton.styleFrom(
+      minimumSize: const Size.fromHeight(48),
+      foregroundColor: _ink,
+      side: const BorderSide(color: _authBorder),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    onPressed: _busy ? null : action,
+    child: Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        SvgPicture.asset(asset, width: 20, height: 20),
+        const SizedBox(width: 10),
+        Flexible(child: Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+      ],
+    ),
+  );
+
+  Widget _authCard(Widget child) => Container(
+    padding: const EdgeInsets.all(20),
+    decoration: BoxDecoration(
+      color: const Color(0xFFFAFBFC),
+      borderRadius: BorderRadius.circular(15),
+      border: Border.all(color: _authBorder),
+    ),
+    child: child,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final emailStep = _creating && !_registrationPassword;
+    return Scaffold(
+      backgroundColor: _authBackground,
+      body: SafeArea(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 430),
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(24, emailStep ? 58 : 44, 24, 28),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Center(
-                    child: Container(
-                      width: 54,
-                      height: 54,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE8EEFC),
-                        borderRadius: BorderRadius.circular(18),
-                      ),
-                      child: const Icon(
-                        Icons.code_rounded,
-                        color: _blue,
-                        size: 29,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    _creating ? 'BuildLab’a katıl' : 'Tekrar hoş geldin',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 25,
-                      fontWeight: FontWeight.w700,
-                      color: _ink,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _creating ? 'Hesabını oluştur ve projelerini paylaş.' : 'Projelerine ve topluluğuna kaldığın yerden devam et.',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: _muted, height: 1.4),
-                  ),
-                  const SizedBox(height: 26),
-                  const Text(
-                    'E-posta',
-                    style: TextStyle(fontWeight: FontWeight.w600, color: _ink),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _email,
-                    keyboardType: TextInputType.emailAddress,
-                    decoration: InputDecoration(
-                      hintText: 'ornek@eposta.com',
-                      prefixIcon: const Icon(Icons.mail_outline),
-                      filled: true,
-                      fillColor: const Color(0xFFFAFBFD),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: _line),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Şifre',
-                    style: TextStyle(fontWeight: FontWeight.w600, color: _ink),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: _password,
-                    obscureText: true,
-                    decoration: InputDecoration(
-                      hintText: 'Şifreni yaz',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      filled: true,
-                      fillColor: const Color(0xFFFAFBFD),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: const BorderSide(color: _line),
-                      ),
-                    ),
-                  ),
-                  if (!_creating)
+                  if (emailStep) ...[
                     Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
-                        onPressed: () => Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => const PasswordResetPage(),
-                          ),
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: _authBorder),
+                          borderRadius: BorderRadius.circular(20),
                         ),
-                        child: const Text('Şifremi unuttum'),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          SvgPicture.asset('assets/auth/lock.svg', width: 14, height: 14),
+                          const SizedBox(width: 6),
+                          const Text('Güvenlik', style: TextStyle(color: _authPrimary, fontSize: 12, fontWeight: FontWeight.w600)),
+                        ]),
                       ),
                     ),
-                  const SizedBox(height: 8),
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size.fromHeight(50),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                    const SizedBox(height: 16),
+                    const Text('Hesap oluştur', style: TextStyle(color: _ink, fontSize: 32, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 8),
+                    const Text('Uygulamaya kaydolmak için e-posta adresinizi girin', style: TextStyle(color: _muted, fontSize: 14, height: 1.55)),
+                    const SizedBox(height: 24),
+                    _authCard(Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _authField(password: false),
+                        const SizedBox(height: 12),
+                        _authButton(label: 'Devam et', onPressed: _continueRegistration),
+                        const SizedBox(height: 16),
+                        const Row(children: [
+                          Expanded(child: Divider(color: _authBorder)),
+                          Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text('ya da', style: TextStyle(color: _muted))),
+                          Expanded(child: Divider(color: _authBorder)),
+                        ]),
+                        const SizedBox(height: 16),
+                        _providerButton('Google ile devam et', 'assets/auth/google.svg', () => _runProviderSignIn(_googleCredential)),
+                        const SizedBox(height: 12),
+                        _providerButton('Apple ile devam et', 'assets/auth/apple.svg', () => _runProviderSignIn(_appleCredential)),
+                      ],
+                    )),
+                    const SizedBox(height: 24),
+                    const Text('Devam et butonuna tıklayarak Hizmet Şartlarımızı ve Gizlilik Politikamızı kabul etmiş olursunuz.',
+                      style: TextStyle(color: _muted, fontSize: 13, height: 1.5)),
+                    TextButton(onPressed: _switchMode, child: const Text('Hesabın var mı? Giriş yap')),
+                  ] else ...[
+                    Center(
+                      child: SizedBox(
+                        width: 236, height: 88,
+                        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          const Icon(Icons.circle, size: 6, color: _authPrimary),
+                          const SizedBox(width: 4),
+                          const SizedBox(width: 32, child: Divider(color: _authBorder)),
+                          const SizedBox(width: 14),
+                          Container(
+                            width: 60, height: 60,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF64748B),
+                              borderRadius: BorderRadius.circular(17),
+                              boxShadow: const [BoxShadow(color: Color(0x290F172A), blurRadius: 6, offset: Offset(0, 5))],
+                            ),
+                            child: Center(child: SvgPicture.asset('assets/auth/terminal.svg', width: 28, height: 28)),
+                          ),
+                          const SizedBox(width: 14),
+                          const SizedBox(width: 32, child: Divider(color: _authBorder)),
+                          const SizedBox(width: 4),
+                          const Icon(Icons.circle, size: 6, color: _authPrimary),
+                        ]),
                       ),
                     ),
-                    onPressed: _busy
-                        ? null
-                        : () => _runProviderSignIn(_emailCredential),
-                    child: Text(_creating ? 'Hesap oluştur' : 'Giriş yap'),
-                  ),
-                  const SizedBox(height: 22),
-                  const Row(
-                    children: [
-                      Expanded(child: Divider()),
-                      Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 12),
-                        child: Text('ya da', style: TextStyle(color: _muted)),
+                    const SizedBox(height: 12),
+                    Text(_creating ? 'Şifre oluşturun' : 'Hesabınıza giriş yapın',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: _ink, fontSize: 27, fontWeight: FontWeight.w700, letterSpacing: -0.85)),
+                    const SizedBox(height: 6),
+                    Text(_creating ? 'Hesabınızı tamamlamak için şifrenizi girin' : 'Devam etmek için şifrenizi girin',
+                      textAlign: TextAlign.center, style: const TextStyle(color: _muted, fontSize: 14)),
+                    const SizedBox(height: 30),
+                    _authCard(Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _authField(password: false),
+                        const SizedBox(height: 12),
+                        _authField(password: true),
+                        if (!_creating)
+                          Align(alignment: Alignment.centerRight, child: TextButton(
+                            onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PasswordResetPage())),
+                            child: const Text('Şifremi unuttum', style: TextStyle(color: _authPrimary, fontWeight: FontWeight.w600)),
+                          )),
+                        const Divider(color: _authBorder),
+                        const SizedBox(height: 12),
+                        _authButton(label: _creating ? 'Hesap oluştur' : 'Giriş yap',
+                          onPressed: () => _runProviderSignIn(_emailCredential), arrow: true),
+                      ],
+                    )),
+                    const SizedBox(height: 36),
+                    Center(child: OutlinedButton(
+                      onPressed: _switchMode,
+                      style: OutlinedButton.styleFrom(
+                        side: const BorderSide(color: _authBorder),
+                        shape: const StadiumBorder(),
+                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
                       ),
-                      Expanded(child: Divider()),
+                      child: Text(_creating ? 'Giriş yap' : 'Hesabınız yok mu? Kayıt olun',
+                        style: const TextStyle(color: _authPrimary, fontWeight: FontWeight.w600)),
+                    )),
+                    if (!_creating) ...[
+                      const SizedBox(height: 12),
+                      Wrap(alignment: WrapAlignment.center, children: [
+                        TextButton(onPressed: _busy ? null : () => _runProviderSignIn(_googleCredential), child: const Text('Google ile devam et')),
+                        TextButton(onPressed: _busy ? null : () => _runProviderSignIn(_githubCredential), child: const Text('GitHub ile devam et')),
+                      ]),
                     ],
-                  ),
-                  const SizedBox(height: 16),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(48),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      side: const BorderSide(color: _line),
-                    ),
-                    onPressed: _busy
-                        ? null
-                        : () => _runProviderSignIn(_googleCredential),
-                    icon: const Icon(Icons.g_mobiledata, size: 27),
-                    label: const Text('Google ile devam et'),
-                  ),
-                  const SizedBox(height: 10),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size.fromHeight(48),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      side: const BorderSide(color: _line),
-                    ),
-                    onPressed: _busy
-                        ? null
-                        : () => _runProviderSignIn(_githubCredential),
-                    icon: const Icon(Icons.code),
-                    label: const Text('GitHub ile devam et'),
-                  ),
-                  const SizedBox(height: 12),
-                  TextButton(
-                    onPressed: () => setState(() => _creating = !_creating),
-                    child: Text(
-                      _creating
-                          ? 'Zaten hesabın var mı? Giriş yap'
-                          : 'Yeni misin? Hesap oluştur',
-                    ),
-                  ),
+                  ],
                 ],
               ),
             ),
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class PasswordResetPage extends StatefulWidget {
@@ -4231,74 +4327,108 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Şifre sıfırlama')),
-    body: ListView(
-      padding: const EdgeInsets.fromLTRB(24, 80, 24, 24),
-      children: [
-        const Text(
-          'Şifreni mi unuttun?',
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.w700,
-            color: _ink,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          _codeSent
-              ? 'Telefonuna gelen kodu ve yeni şifreni gir.'
-              : 'Hesabına bağlı telefon numarana SMS kodu gönderelim.',
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: _muted),
-        ),
-        const SizedBox(height: 28),
-        if (!_codeSent)
-          TextField(
-            controller: _phone,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'Telefon (+90...)',
-              border: OutlineInputBorder(),
+    backgroundColor: const Color(0xFFEBEFF3),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(24, 98, 24, 24),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: BoxDecoration(
+              color: const Color(0xFFFAFBFC),
+              border: Border.all(color: const Color(0xFFCBD5E1)),
+              borderRadius: BorderRadius.circular(15),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFEAF0F8),
+                      border: Border.all(color: const Color(0xFFCBD5E1)),
+                      borderRadius: BorderRadius.circular(24),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      SvgPicture.asset('assets/auth/reset-lock.svg', width: 18, height: 18),
+                      const SizedBox(width: 8),
+                      const Icon(Icons.circle, size: 6, color: Color(0xFF1E3A8A)),
+                    ]),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                const Text('Şifrenizi mi unuttunuz?', style: TextStyle(
+                  color: _ink, fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.8,
+                )),
+                const SizedBox(height: 6),
+                Text(
+                  _codeSent ? 'SMS kodunu ve yeni şifreni gir.' : 'Hesabına bağlı telefon numaranı gir.',
+                  style: const TextStyle(color: _muted, fontSize: 14),
+                ),
+                const SizedBox(height: 24),
+                if (!_codeSent)
+                  TextField(
+                    controller: _phone,
+                    keyboardType: TextInputType.phone,
+                    decoration: InputDecoration(
+                      hintText: '+90 5xx xxx xx xx',
+                      prefixIcon: const Icon(Icons.phone_outlined, color: _muted, size: 20),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                if (_codeSent) ...[
+                  TextField(
+                    controller: _code,
+                    keyboardType: TextInputType.number,
+                    decoration: InputDecoration(
+                      hintText: 'SMS kodu',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _newPassword,
+                    obscureText: true,
+                    decoration: InputDecoration(
+                      hintText: 'Yeni şifre',
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFF1E3A8A),
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(52),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: _sending ? null : (_codeSent ? _verifyCodeAndUpdatePassword : _sendCode),
+                  child: Stack(alignment: Alignment.center, children: [
+                    Text(_sending ? 'Bekle...' : _codeSent ? 'Şifreyi değiştir' : 'SMS kodu gönder'),
+                    Align(alignment: Alignment.centerRight, child: SvgPicture.asset('assets/auth/forward.svg', width: 16, height: 16)),
+                  ]),
+                ),
+              ],
             ),
           ),
-        if (_codeSent) ...[
-          TextField(
-            controller: _code,
-            keyboardType: TextInputType.number,
-            decoration: const InputDecoration(
-              labelText: 'SMS kodu',
-              border: OutlineInputBorder(),
+          const SizedBox(height: 18),
+          Center(child: OutlinedButton(
+            onPressed: () => Navigator.pop(context),
+            style: OutlinedButton.styleFrom(
+              side: const BorderSide(color: Color(0xFFCBD5E1)),
+              shape: const StadiumBorder(),
             ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _newPassword,
-            obscureText: true,
-            decoration: const InputDecoration(
-              labelText: 'Yeni şifre',
-              border: OutlineInputBorder(),
-            ),
-          ),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              SvgPicture.asset('assets/auth/back.svg', width: 16, height: 16),
+              const SizedBox(width: 8),
+              const Text('Giriş ekranına dön', style: TextStyle(color: Color(0xFF1E3A8A), fontWeight: FontWeight.w600)),
+            ]),
+          )),
         ],
-        const SizedBox(height: 14),
-        FilledButton(
-          onPressed: _sending
-              ? null
-              : (_codeSent ? _verifyCodeAndUpdatePassword : _sendCode),
-          child: Text(
-            _sending
-                ? 'Bekle...'
-                : _codeSent
-                ? 'Şifreyi değiştir'
-                : 'SMS kodu gönder',
-          ),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Giriş ekranına dön'),
-        ),
-      ],
+      ),
     ),
   );
 }
