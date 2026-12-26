@@ -25,6 +25,12 @@ const postSchema = new mongoose.Schema(
       type: String,
       default: ""
     },
+    imageUrls: { type: [String], default: [] },
+    location: { type: String, default: "", maxlength: 100 },
+    taggedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
+    visibility: { type: String, enum: ["public", "followers", "private"], default: "public" },
+    commentsEnabled: { type: Boolean, default: true },
+    status: { type: String, enum: ["published", "draft"], default: "published" },
     attachments: [{
       name: { type: String, required: true },
       url: { type: String, required: true },
@@ -40,6 +46,8 @@ const postSchema = new mongoose.Schema(
       ref: "User"
     }],
     comments: [{
+      parentId: { type: mongoose.Schema.Types.ObjectId, default: null },
+      likes: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
       user: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User"

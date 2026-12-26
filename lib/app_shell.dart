@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
@@ -15,6 +17,7 @@ import 'design_system.dart';
 
 part 'profile_views.dart';
 part 'content_views.dart';
+part 'post_workflows.dart';
 
 const _blue = labBlue;
 const _ink = Color(0xFF0F172A);
@@ -585,21 +588,10 @@ class _PostCard extends StatelessWidget {
                 text,
                 style: const TextStyle(color: _ink, fontSize: 14, height: 1.4),
               ),
-              if (imageUrl.isNotEmpty) ...[
+              if (imageUrl.isNotEmpty ||
+                  (post['imageUrls'] as List? ?? []).isNotEmpty) ...[
                 const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Image.network(
-                    imageUrl,
-                    width: double.infinity,
-                    height: 220,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox(
-                      height: 80,
-                      child: Center(child: Text('Fotoğraf yüklenemedi.')),
-                    ),
-                  ),
-                ),
+                _PostImages(post: post),
               ],
               _PostAttachments(attachments: post['attachments']),
               const SizedBox(height: 8),
@@ -610,27 +602,29 @@ class _PostCard extends StatelessWidget {
               const Divider(height: 20),
               Row(
                 children: [
-                  TextButton.icon(
+                  IconButton(
                     onPressed: onLike,
                     icon: Icon(
                       liked ? Icons.favorite : Icons.favorite_border,
                       color: liked ? Colors.pink : _muted,
                       size: 19,
                     ),
-                    label: Text(
-                      '$likes',
-                      style: const TextStyle(color: _muted),
-                    ),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        _openPostLikers(context, _string(post['_id'])),
+                    child: Text(likes.toString()),
                   ),
                   TextButton.icon(
-                    onPressed: onOpen,
+                    onPressed: () =>
+                        _openPostComments(context, _string(post['_id'])),
                     icon: const Icon(
                       Icons.mode_comment_outlined,
                       color: _muted,
                       size: 18,
                     ),
                     label: Text(
-                      '$comments',
+                      comments.toString(),
                       style: const TextStyle(color: _muted),
                     ),
                   ),
@@ -1595,6 +1589,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   }
 
   void reloadPosts() => setState(() {
+    _recentLocalPosts.clear();
     _myPosts = _loadMyPosts();
     if (Firebase.apps.isNotEmpty) _social = _loadSocial();
   });
@@ -1891,17 +1886,11 @@ class _PostDetailPageState extends State<PostDetailPage> {
                         _string(widget.post['content']),
                         style: const TextStyle(fontSize: 16, height: 1.5),
                       ),
-                      if (imageUrl.isNotEmpty) ...[
+                      if (imageUrl.isNotEmpty ||
+                          (widget.post['imageUrls'] as List? ?? [])
+                              .isNotEmpty) ...[
                         const SizedBox(height: 12),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Image.network(
-                            imageUrl,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, _, _) =>
-                                const Text('Fotoğraf yüklenemedi.'),
-                          ),
-                        ),
+                        _PostImages(post: widget.post),
                       ],
                       _PostAttachments(attachments: widget.post['attachments']),
                       Wrap(
@@ -1925,7 +1914,13 @@ class _PostDetailPageState extends State<PostDetailPage> {
                               color: _liked ? Colors.pink : labMuted,
                             ),
                           ),
-                          Text(_likeCount.toString() + ' beğeni'),
+                          TextButton(
+                            onPressed: () => _openPostLikers(
+                              context,
+                              _string(widget.post['_id']),
+                            ),
+                            child: Text(_likeCount.toString() + ' beğeni'),
+                          ),
                           const SizedBox(width: 16),
                           const Icon(
                             Icons.mode_comment_outlined,
@@ -1933,17 +1928,23 @@ class _PostDetailPageState extends State<PostDetailPage> {
                             size: 19,
                           ),
                           const SizedBox(width: 6),
-                          Text(_comments.length.toString() + ' yorum'),
+                          TextButton(
+                            onPressed: () => _openPostComments(
+                              context,
+                              _string(widget.post['_id']),
+                            ),
+                            child: Text(_comments.length.toString() + ' yorum'),
+                          ),
                         ],
                       ),
                     ],
                   ),
                 ),
                 const SizedBox(height: 18),
-                Text(
-                  'Yorumlar',
-                  style: Theme.of(context).textTheme.titleLarge
-                      ?.copyWith(fontWeight: FontWeight.w700),
+                TextButton(
+                  onPressed: () =>
+                      _openPostComments(context, _string(widget.post['_id'])),
+                  child: const Text('Yorumları ve yanıtları aç'),
                 ),
                 const SizedBox(height: 8),
                 if (_comments.isEmpty)
@@ -2000,267 +2001,6 @@ class _PostDetailPageState extends State<PostDetailPage> {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class CreatePostPage extends StatefulWidget {
-  const CreatePostPage({super.key});
-  @override
-  State<CreatePostPage> createState() => _CreatePostPageState();
-}
-
-class _CreatePostPageState extends State<CreatePostPage> {
-  static const _fileChannel = MethodChannel('buildlab/files');
-  final _controller = TextEditingController();
-  XFile? _image;
-  Uint8List? _imageBytes;
-  final List<Map<String, dynamic>> _attachments = [];
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickImage(ImageSource source) async {
-    try {
-      final picked = await ImagePicker().pickImage(
-        source: source,
-        maxWidth: 1920,
-        imageQuality: 85,
-      );
-      if (picked == null) return;
-      final bytes = await picked.readAsBytes();
-      if (!mounted) return;
-      setState(() {
-        _image = picked;
-        _imageBytes = bytes;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Fotoğraf alınamadı. Tekrar dene.')),
-      );
-    }
-  }
-
-  Future<void> _pickDocuments() async {
-    try {
-      final files = await _fileChannel.invokeMethod<List<dynamic>>(
-        'pickDocuments',
-      );
-      if (files == null || !mounted) return;
-      final remaining = 5 - _attachments.length;
-      final selected = files.take(remaining).whereType<Map>().map((file) {
-        final name = file['name']?.toString() ?? 'belge';
-        final mimeType =
-            file['mimeType']?.toString() ?? 'application/octet-stream';
-        final encoded = file['bytes']?.toString() ?? '';
-        return <String, dynamic>{
-          'name': name,
-          'mimeType': mimeType,
-          'bytes': base64Decode(encoded),
-        };
-      }).toList();
-      if (selected.isEmpty) return;
-      final tooLarge = selected.any(
-        (file) => (file['bytes'] as Uint8List).length > 10 * 1024 * 1024,
-      );
-      if (tooLarge) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Her belge en fazla 10 MB olabilir.')),
-        );
-        return;
-      }
-      setState(() => _attachments.addAll(selected));
-    } on PlatformException catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.message ?? 'Belge seçilemedi.')),
-      );
-    }
-  }
-
-  Future<void> _submitPost() async {
-    final user = FirebaseAuth.instance.currentUser;
-    if (user == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Gönderi paylaşmak için önce giriş yap.')),
-      );
-      return;
-    }
-
-    setState(() => _busy = true);
-    try {
-      final token = await user.getIdToken();
-      if (token == null) {
-        throw const KariyerApiException('Oturum yenilenemedi.');
-      }
-      final post = await KariyerApi.createPost(
-        idToken: token,
-        content: _controller.text.trim(),
-        imageBytes: _imageBytes,
-        imageName: _image?.name,
-        imageMimeType: _image == null ? null : _mimeTypeFor(_image!),
-        attachments: _attachments,
-      );
-      if (mounted) Navigator.pop(context, post);
-    } on KariyerApiException catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Gönderi paylaşılamadı. Tekrar dene.')),
-      );
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  String _mimeTypeFor(XFile file) {
-    final mime = file.mimeType;
-    if (mime != null && mime.startsWith('image/')) return mime;
-    final extension = file.name.split('.').last.toLowerCase();
-    return switch (extension) {
-      'png' => 'image/png',
-      'webp' => 'image/webp',
-      'gif' => 'image/gif',
-      _ => 'image/jpeg',
-    };
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final user = FirebaseAuth.instance.currentUser;
-    final name =
-        user?.displayName ??
-        user?.email?.split('@').first ??
-        'BuildLab kullanıcısı';
-    final canPost =
-        _controller.text.trim().isNotEmpty ||
-        _imageBytes != null ||
-        _attachments.isNotEmpty;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Gönderi Oluşturma'),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: FilledButton.icon(
-              onPressed: _busy || !canPost ? null : _submitPost,
-              icon: const Icon(Icons.send_outlined, size: 17),
-              label: Text(_busy ? 'Gönderiliyor' : 'Gönder'),
-            ),
-          ),
-        ],
-      ),
-      body: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-        child: LabPanel(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  LabAvatar(name: name, url: user?.photoURL ?? ''),
-                  const SizedBox(width: 10),
-                  const Chip(label: Text('Herkese açık')),
-                ],
-              ),
-              const Divider(height: 24),
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  onChanged: (_) => setState(() {}),
-                  expands: true,
-                  maxLines: null,
-                  textAlignVertical: TextAlignVertical.top,
-                  keyboardType: TextInputType.multiline,
-                  textCapitalization: TextCapitalization.sentences,
-                  autocorrect: true,
-                  enableSuggestions: true,
-                  decoration: const InputDecoration(
-                    hintText: 'Gönderi oluşturmak için bir şeyler yazınız...',
-                    filled: false,
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                  ),
-                ),
-              ),
-              if (_imageBytes != null)
-                Stack(
-                  alignment: Alignment.topRight,
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: Image.memory(
-                        _imageBytes!,
-                        height: 120,
-                        width: double.infinity,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => setState(() {
-                        _image = null;
-                        _imageBytes = null;
-                      }),
-                      icon: const Icon(Icons.close),
-                    ),
-                  ],
-                ),
-              if (_attachments.isNotEmpty)
-                Wrap(
-                  spacing: 5,
-                  children: [
-                    for (var i = 0; i < _attachments.length; i++)
-                      InputChip(
-                        label: Text(_attachments[i]['name'].toString()),
-                        onDeleted: _busy
-                            ? null
-                            : () => setState(() {
-                                _attachments.removeAt(i);
-                              }),
-                      ),
-                  ],
-                ),
-            ],
-          ),
-        ),
-      ),
-      bottomNavigationBar: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              IconButton(
-                tooltip: 'Galeri',
-                onPressed: _busy ? null : () => _pickImage(ImageSource.gallery),
-                icon: const Icon(Icons.photo_outlined),
-              ),
-              IconButton(
-                tooltip: 'Kamera',
-                onPressed: _busy ? null : () => _pickImage(ImageSource.camera),
-                icon: const Icon(Icons.camera_alt_outlined),
-              ),
-              IconButton(
-                tooltip: 'Belge ekle',
-                onPressed: _busy || _attachments.length >= 5
-                    ? null
-                    : _pickDocuments,
-                icon: const Icon(Icons.attach_file),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }

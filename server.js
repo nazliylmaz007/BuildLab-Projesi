@@ -42,9 +42,9 @@ const acceptedDocumentTypes = {
 const acceptedDocumentExtensions = new Set(["pdf", "doc", "docx", "txt", "csv"]);
 const postUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024, files: 6 },
+  limits: { fileSize: 10 * 1024 * 1024, files: 10 },
   fileFilter: (_req, file, callback) => {
-    const isAllowed = file.fieldname === "image"
+    const isAllowed = ["image", "images"].includes(file.fieldname)
       ? Boolean(acceptedImageTypes[file.mimetype])
       : file.fieldname === "attachments" &&
         (Boolean(acceptedDocumentTypes[file.mimetype]) ||
@@ -201,6 +201,37 @@ async function hiddenUsers(user) {
   if (!user) return [];
   const reverse = await User.find({ blockedUsers: user._id }).select("_id").lean();
   return [...(user.blockedUsers || []), ...reverse.map(p => p._id)];
+}
+
+function visiblePosts(user) {
+  const publicPosts = { $or: [{ visibility: "public" }, { visibility: { $exists: false } }] };
+  const audience = [publicPosts];
+  if (user) {
+    audience.push({ author: user._id });
+    audience.push({ visibility: "followers", author: { $in: user.following || [] } });
+  }
+  return { status: { $ne: "draft" }, $or: audience };
+}
+
+async function accessiblePost(id, user) {
+  if (!mongoose.isValidObjectId(id)) return null;
+  return Post.findOne({ _id: id, ...visiblePosts(user), author: { $nin: await hiddenUsers(user) } });
+}
+
+function postOptions(body) {
+  const parse = (value) => {
+    try { return typeof value === "string" ? JSON.parse(value) : value; } catch { return []; }
+  };
+  const tags = parse(body.tags);
+  const taggedUsers = parse(body.taggedUsers);
+  return {
+    tags: Array.isArray(tags) ? tags.map(String).map(t => t.replace(/^#/, "").trim().slice(0, 40)).filter(Boolean).slice(0, 8) : [],
+    taggedUsers: Array.isArray(taggedUsers) ? taggedUsers.filter(mongoose.isValidObjectId).slice(0, 10) : [],
+    location: typeof body.location === "string" ? body.location.trim().slice(0, 100) : "",
+    visibility: ["public", "followers", "private"].includes(body.visibility) ? body.visibility : "public",
+    commentsEnabled: body.commentsEnabled !== "false" && body.commentsEnabled !== false,
+    status: body.status === "draft" ? "draft" : "published",
+  };
 }
 
 app.get("/api/health", (_req, res) => {
@@ -362,7 +393,7 @@ app.post("/api/projects", requireFirebaseUser, async (req, res, next) => {
 
 app.get("/api/posts", optionalFirebaseUser, async (req, res, next) => {
   try {
-    const query = { author: { $nin: await hiddenUsers(req.buildlabUser) } };
+    const query = { ...visiblePosts(req.buildlabUser), author: { $nin: await hiddenUsers(req.buildlabUser) } };
     if (typeof req.query.tag === "string" && req.query.tag.trim()) {
       query.tags = { $regex: escapeRegex(req.query.tag.trim()), $options: "i" };
     }
@@ -371,7 +402,7 @@ app.get("/api/posts", optionalFirebaseUser, async (req, res, next) => {
       .populate("author", "fullName username role avatarUrl")
       .populate("comments.user", "fullName username")
       .lean();
-    res.json(posts.map(post => ({ ...post, isLiked: Boolean(req.buildlabUser &&
+    res.json(posts.map(post => ({ ...post, isOwner: Boolean(req.buildlabUser && post.author?._id?.equals(req.buildlabUser._id)), isLiked: Boolean(req.buildlabUser &&
       (post.likes || []).some(id => id.equals(req.buildlabUser._id))) })));
   } catch (error) {
     next(error);
@@ -386,7 +417,7 @@ app.get("/api/users/me/posts", requireFirebaseUser, async (req, res, next) => {
       .populate("comments.user", "fullName username")
       .lean();
     return res.json(posts.map((post) => ({
-      ...post,
+      ...post, isOwner: true,
       isLiked: (post.likes || []).some((userId) => userId.equals(req.buildlabUser._id)),
     })));
   } catch (error) {
@@ -491,13 +522,17 @@ app.post("/api/conversations/:id/messages", requireFirebaseUser, async (req, res
 
 app.post("/api/posts", requireFirebaseUser, postUpload.fields([
   { name: "image", maxCount: 1 },
+  { name: "images", maxCount: 5 },
   { name: "attachments", maxCount: 5 },
 ]), async (req, res, next) => {
   try {
     const content = typeof req.body.content === "string" ? req.body.content.trim() : "";
     const image = req.files?.image?.[0];
+    const images = req.files?.images ?? [];
     const documents = req.files?.attachments ?? [];
-    if (!content && !image && documents.length === 0) {
+    const options = postOptions(req.body);
+    if (content.length > 2200) return res.status(400).json({ message: "Açıklama en fazla 2200 karakter olabilir." });
+    if (!content && !image && !images.length && documents.length === 0 && options.status !== "draft") {
       return res.status(400).json({ message: "Bir metin yaz, fotoğraf veya belge ekle." });
     }
 
@@ -512,13 +547,16 @@ app.post("/api/posts", requireFirebaseUser, postUpload.fields([
     }
 
     const imageId = image ? await storePostUpload(image) : null;
+    const imageIds = await Promise.all(images.map(storePostUpload));
     const documentIds = await Promise.all(documents.map(storePostUpload));
     const publicBaseUrl = `${req.protocol}://${req.get("host")}`;
     const post = await Post.create({
       author: req.buildlabUser._id,
       content,
-      tags,
-      imageUrl: imageId ? `${publicBaseUrl}/api/uploads/${imageId}` : "",
+      ...options,
+      tags: options.tags.length ? options.tags : tags,
+      imageUrls: imageIds.map(id => `${publicBaseUrl}/api/uploads/${id}`),
+      imageUrl: imageId ? `${publicBaseUrl}/api/uploads/${imageId}` : imageIds.length ? `${publicBaseUrl}/api/uploads/${imageIds[0]}` : "",
       attachments: documents.map((file, index) => ({
         name: path.basename(file.originalname),
         url: `${publicBaseUrl}/api/uploads/${documentIds[index]}`,
@@ -529,7 +567,7 @@ app.post("/api/posts", requireFirebaseUser, postUpload.fields([
     const savedPost = await Post.findById(post._id)
       .populate("author", "fullName username role avatarUrl")
       .lean();
-    return res.status(201).json(savedPost);
+    return res.status(201).json({ ...savedPost, isOwner: true });
   } catch (error) {
     return next(error);
   }
@@ -540,7 +578,7 @@ app.post("/api/posts/:id/like", requireFirebaseUser, async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(404).json({ message: "Gönderi bulunamadı." });
     }
-    const post = await Post.findById(req.params.id);
+    const post = await accessiblePost(req.params.id, req.buildlabUser);
     if (!post) return res.status(404).json({ message: "Gönderi bulunamadı." });
 
     const userId = req.buildlabUser._id;
@@ -576,21 +614,128 @@ app.post("/api/posts/:id/comments", requireFirebaseUser, async (req, res, next) 
     if (!text || text.length > 1000) {
       return res.status(400).json({ message: "Yorum 1-1000 karakter olmalı." });
     }
-    const post = await Post.findById(req.params.id);
+    const post = await accessiblePost(req.params.id, req.buildlabUser);
     if (!post) return res.status(404).json({ message: "Gönderi bulunamadı." });
-    post.comments.push({ user: req.buildlabUser._id, text });
+    if (post.commentsEnabled === false) return res.status(403).json({ message: "Bu gönderide yorumlar kapalı." });
+    const parentId = req.body.parentId || null;
+    if (parentId && (!mongoose.isValidObjectId(parentId) || !post.comments.id(parentId) ||
+        post.comments.id(parentId).parentId)) {
+      return res.status(400).json({ message: "Yanıtlanacak yorum bulunamadı." });
+    }
+    post.comments.push({ user: req.buildlabUser._id, text, parentId });
     await post.save();
     await post.populate("comments.user", "fullName username");
+    const recipient = parentId ? post.comments.id(parentId).user._id : post.author;
+    if (!recipient.equals(req.buildlabUser._id)) {
+      await Notification.create({ recipient, actor: req.buildlabUser._id, type: "comment", post: post._id });
+    }
     return res.status(201).json(post.comments[post.comments.length - 1]);
   } catch (error) {
     return next(error);
   }
 });
 
+app.get("/api/posts/:id/detail", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const post = await accessiblePost(req.params.id, req.buildlabUser);
+    if (!post) return res.status(404).json({ message: "Gönderi bulunamadı." });
+    await post.populate([{ path: "author", select: "fullName username role avatarUrl" },
+      { path: "comments.user", select: "fullName username avatarUrl" }]);
+    const data = post.toObject();
+    data.comments = data.comments.map(comment => ({ ...comment,
+      isLiked: (comment.likes || []).some(id => id.equals(req.buildlabUser._id)) }));
+    return res.json({ ...data, isLiked: post.likes.some(id => id.equals(req.buildlabUser._id)) });
+  } catch (error) { return next(error); }
+});
+
+app.get("/api/posts/:id/likers", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const post = await accessiblePost(req.params.id, req.buildlabUser);
+    if (!post) return res.status(404).json({ message: "Gönderi bulunamadı." });
+    const hidden = await hiddenUsers(req.buildlabUser);
+    const users = await User.find({ _id: { $in: post.likes, $nin: hidden } })
+      .select("fullName username role avatarUrl followers following").lean();
+    return res.json(users.map(user => ({ ...user, followed: (req.buildlabUser.following || [])
+      .some(id => id.equals(user._id)), isSelf: user._id.equals(req.buildlabUser._id) })));
+  } catch (error) { return next(error); }
+});
+
+app.post("/api/posts/:id/comments/:commentId/like", requireFirebaseUser, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.commentId)) return res.status(404).json({ message: "Yorum bulunamadı." });
+    const post = await accessiblePost(req.params.id, req.buildlabUser);
+    const comment = post?.comments.id(req.params.commentId);
+    if (!comment) return res.status(404).json({ message: "Yorum bulunamadı." });
+    const index = comment.likes.findIndex(id => id.equals(req.buildlabUser._id));
+    if (index < 0) comment.likes.push(req.buildlabUser._id); else comment.likes.splice(index, 1);
+    await post.save();
+    return res.json({ liked: index < 0, likesCount: comment.likes.length });
+  } catch (error) { return next(error); }
+});
+
+app.get("/api/users/me/drafts", requireFirebaseUser, async (req, res, next) => {
+  try {
+    return res.json(await Post.find({ author: req.buildlabUser._id, status: "draft" }).sort({ updatedAt: -1 }).lean());
+  } catch (error) { return next(error); }
+});
+
+app.patch("/api/posts/:id", requireFirebaseUser, postUpload.fields([
+  { name: "images", maxCount: 5 },
+  { name: "attachments", maxCount: 5 },
+]), async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Gönderi bulunamadı." });
+    const post = await Post.findOne({ _id: req.params.id, author: req.buildlabUser._id });
+    if (!post) return res.status(404).json({ message: "Gönderi bulunamadı." });
+    const content = typeof req.body.content === "string" ? req.body.content.trim() : post.content;
+    const options = postOptions(req.body);
+    let retained;
+    try { retained = JSON.parse(req.body.existingImages || "[]"); } catch { retained = []; }
+    const allowed = new Set([post.imageUrl, ...post.imageUrls].filter(Boolean));
+    retained = Array.isArray(retained) ? retained.filter(url => allowed.has(url)) : [];
+    const uploads = req.files?.images ?? [];
+    const documents = req.files?.attachments ?? [];
+    if (post.attachments.length + documents.length > 5) return res.status(400).json({ message: "En fazla 5 belge eklenebilir." });
+    if (retained.length + uploads.length > 5 || content.length > 2200 ||
+        (!content && !retained.length && !uploads.length && !post.attachments.length && options.status !== "draft")) {
+      return res.status(400).json({ message: "Gönderi bilgilerini kontrol et." });
+    }
+    const ids = await Promise.all(uploads.map(storePostUpload));
+    const base = `${req.protocol}://${req.get("host")}`;
+    const newUrls = ids.map(id => `${base}/api/uploads/${id}`);
+    let order;
+    try { order = JSON.parse(req.body.imageOrder || "[]"); } catch { order = []; }
+    const ordered = Array.isArray(order) ? order.map(item =>
+      typeof item === "number" ? newUrls[item] : retained.includes(item) ? item : null).filter(Boolean) : [];
+    post.imageUrls = ordered.length === retained.length + newUrls.length ? ordered : [...retained, ...newUrls];
+    post.imageUrl = post.imageUrls[0] || "";
+    const documentIds = await Promise.all(documents.map(storePostUpload));
+    post.attachments.push(...documents.map((file, index) => ({
+      name: path.basename(file.originalname), url: `${base}/api/uploads/${documentIds[index]}`,
+      mimeType: file.mimetype, size: file.size,
+    })));
+    post.content = content;
+    Object.assign(post, options);
+    await post.save();
+    await post.populate("author", "fullName username role avatarUrl");
+    return res.json(post);
+  } catch (error) { return next(error); }
+});
+
+app.delete("/api/posts/:id", requireFirebaseUser, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Gönderi bulunamadı." });
+    const post = await Post.findOneAndDelete({ _id: req.params.id, author: req.buildlabUser._id });
+    if (!post) return res.status(404).json({ message: "Gönderi bulunamadı." });
+    await Notification.deleteMany({ post: post._id });
+    return res.json({ deleted: true });
+  } catch (error) { return next(error); }
+});
+
 app.get("/api/feed/explore", optionalFirebaseUser, async (req, res, next) => {
   try {
     const hidden = await hiddenUsers(req.buildlabUser);
-    const postQuery = { author: { $nin: hidden } };
+    const postQuery = { ...visiblePosts(req.buildlabUser), author: { $nin: hidden } };
     const projectQuery = { owner: { $nin: hidden } };
     if (typeof req.query.topic === "string" && req.query.topic.trim()) {
       const topic = escapeRegex(req.query.topic.trim());
@@ -616,7 +761,8 @@ app.get("/api/feed/explore", optionalFirebaseUser, async (req, res, next) => {
     ]);
     const items = [
       ...posts.map((item) => ({ type: "post", createdAt: item.createdAt, item: {
-        ...item, isLiked: Boolean(req.buildlabUser && (item.likes || []).some(id => id.equals(req.buildlabUser._id))),
+        ...item, isOwner: Boolean(req.buildlabUser && item.author?._id?.equals(req.buildlabUser._id)),
+        isLiked: Boolean(req.buildlabUser && (item.likes || []).some(id => id.equals(req.buildlabUser._id))),
       } })),
       ...projects.map((item) => ({ type: item.type || "project", createdAt: item.createdAt, item })),
     ].sort((left, right) => (right.item.likes?.length || 0) - (left.item.likes?.length || 0));
@@ -761,7 +907,7 @@ app.get("/api/users/:id", requireFirebaseUser, async (req, res, next) => {
       .lean();
     if (!person) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
     const followed = person.followers.some((user) => user._id.equals(req.buildlabUser._id));
-    const posts = await Post.find({ author: person._id }).sort({ createdAt: -1 }).limit(30).populate("author", "fullName username role avatarUrl").lean();
+    const posts = await Post.find({ ...visiblePosts(req.buildlabUser), author: person._id }).sort({ createdAt: -1 }).limit(30).populate("author", "fullName username role avatarUrl").populate("comments.user", "fullName username").lean();
     const projects = await Project.find({ owner: person._id }).sort({ createdAt: -1 }).limit(30).lean();
     return res.json({
       ...person,
@@ -771,6 +917,7 @@ app.get("/api/users/:id", requireFirebaseUser, async (req, res, next) => {
       followersCount: person.followers.length,
       posts: posts.map((post) => ({
         ...post,
+        isOwner: person._id.equals(req.buildlabUser._id),
         isLiked: (post.likes || []).some((userId) => userId.equals(req.buildlabUser._id)),
       })),
     });

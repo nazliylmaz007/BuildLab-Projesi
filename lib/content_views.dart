@@ -53,12 +53,19 @@ Future<void> _showPostActions(BuildContext context, _Json post) async {
             title: const Text('Metni kopyala'),
             onTap: () => Navigator.pop(sheet, 'copy'),
           ),
-          ListTile(
-            leading: const Icon(Icons.flag_outlined),
-            title: const Text('Şikâyet et'),
-            onTap: () => Navigator.pop(sheet, 'report'),
-          ),
-          if (_string(author['_id']).isNotEmpty)
+          if (post['isOwner'] == true)
+            ListTile(
+              leading: const Icon(Icons.edit_outlined),
+              title: const Text('Gönderiyi düzenle'),
+              onTap: () => Navigator.pop(sheet, 'edit'),
+            ),
+          if (post['isOwner'] != true)
+            ListTile(
+              leading: const Icon(Icons.flag_outlined),
+              title: const Text('Şikâyet et'),
+              onTap: () => Navigator.pop(sheet, 'report'),
+            ),
+          if (post['isOwner'] != true && _string(author['_id']).isNotEmpty)
             ListTile(
               leading: const Icon(Icons.block),
               title: const Text('Kullanıcıyı engelle'),
@@ -69,7 +76,27 @@ Future<void> _showPostActions(BuildContext context, _Json post) async {
     ),
   );
   if (!context.mounted) return;
-  if (action == 'copy') {
+  if (action == 'edit') {
+    final result = await Navigator.of(context).push<_Json>(
+      MaterialPageRoute<_Json>(
+        builder: (_) =>
+            CreatePostPage(existing: {...post, 'status': 'published'}),
+      ),
+    );
+    if (!context.mounted || result == null) return;
+    final shell = context.findAncestorStateOfType<_AppShellState>();
+    shell?._feedKey.currentState?.reload();
+    shell?._profileKey.currentState?.reloadPosts();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result['_deleted'] != null
+              ? 'Gönderi silindi.'
+              : 'Gönderi güncellendi.',
+        ),
+      ),
+    );
+  } else if (action == 'copy') {
     await Clipboard.setData(ClipboardData(text: _string(post['content'])));
     if (context.mounted)
       ScaffoldMessenger.of(context)

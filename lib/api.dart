@@ -396,6 +396,78 @@ class KariyerApi {
     return response;
   }
 
+  static Future<dynamic> postRequest(
+    String method,
+    String path, {
+    required String idToken,
+    Map<String, dynamic>? body,
+  }) => _request(method, path, idToken: idToken, body: body);
+
+  static Future<Map<String, dynamic>> saveComposerPost({
+    required String idToken,
+    String? postId,
+    required Map<String, String> fields,
+    required List<Uint8List> images,
+    List<Map<String, dynamic>> attachments = const [],
+  }) async {
+    final path = postId == null
+        ? '/api/posts'
+        : '/api/posts/${Uri.encodeComponent(postId)}';
+    final request =
+        http.MultipartRequest(
+            postId == null ? 'POST' : 'PATCH',
+            Uri.parse(baseUrl).resolve(path),
+          )
+          ..headers['Authorization'] = 'Bearer $idToken'
+          ..fields.addAll(fields);
+    for (var i = 0; i < images.length; i++) {
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'images',
+          images[i],
+          filename: 'photo-$i.png',
+          contentType: MediaType('image', 'png'),
+        ),
+      );
+    }
+    for (final attachment in attachments) {
+      final bytes = attachment['bytes'];
+      if (bytes is! Uint8List) continue;
+      request.files.add(
+        http.MultipartFile.fromBytes(
+          'attachments',
+          bytes,
+          filename: attachment['name']?.toString() ?? 'belge.pdf',
+          contentType: MediaType.parse(
+            attachment['mimeType']?.toString() ?? 'application/pdf',
+          ),
+        ),
+      );
+    }
+    try {
+      final response = await http.Response.fromStream(
+        await request.send().timeout(const Duration(seconds: 60)),
+      ).timeout(const Duration(seconds: 60));
+      final decoded = jsonDecode(response.body);
+      if (response.statusCode < 200 ||
+          response.statusCode >= 300 ||
+          decoded is! Map<String, dynamic>) {
+        throw KariyerApiException(
+          decoded is Map
+              ? decoded['message']?.toString() ?? 'Gönderi kaydedilemedi.'
+              : 'Gönderi kaydedilemedi.',
+        );
+      }
+      return decoded;
+    } on KariyerApiException {
+      rethrow;
+    } catch (_) {
+      throw const KariyerApiException(
+        'Gönderi kaydedilemedi. Bağlantını kontrol et.',
+      );
+    }
+  }
+
   static Future<Map<String, dynamic>> addPostComment({
     required String idToken,
     required String postId,
