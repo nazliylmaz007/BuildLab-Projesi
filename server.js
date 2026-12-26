@@ -16,6 +16,7 @@ const Conversation = require("./models/Conversation");
 const Message = require("./models/Message");
 const Project = require("./models/Project");
 const User = require("./models/User");
+const { setFollowRelationship } = require("./services/follow");
 const { getLanguages: getTioLanguages, runCode: runTioCode } = require("./tioRunner");
 
 const app = express();
@@ -618,27 +619,22 @@ app.get("/api/users/:id", requireFirebaseUser, async (req, res, next) => {
 
 app.post("/api/users/:id/follow", requireFirebaseUser, async (req, res, next) => {
   try {
-    if (!mongoose.isValidObjectId(req.params.id) || req.params.id === req.buildlabUser._id.toString()) return res.status(400).json({ message: "Kendi hesabını takip edemezsin." });
-    const target = await User.findById(req.params.id);
-    if (!target) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
-    const me = req.buildlabUser;
-    const alreadyFollowing = me.following.some((id) => id.equals(target._id));
-    const followed = typeof req.body?.followed === "boolean" ? req.body.followed : !alreadyFollowing;
-    const operation = followed ? "$addToSet" : "$pull";
-    await Promise.all([
-      User.updateOne({ _id: me._id }, { [operation]: { following: target._id } }),
-      User.updateOne({ _id: target._id }, { [operation]: { followers: me._id } }),
-    ]);
-    if (followed !== alreadyFollowing) {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
+    const actorId = req.buildlabUser._id;
+    if (req.params.id.toLowerCase() === actorId.toString().toLowerCase()) {
+      return res.status(400).json({ message: "Kendi hesabını takip edemezsin." });
+    }
+    const result = await setFollowRelationship(User, actorId, req.params.id, req.body?.followed);
+    if (!result) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
+    if (result.changed) {
       try {
-        if (followed) await Notification.create({ recipient: target._id, actor: me._id, type: "follow" });
-        else await Notification.deleteOne({ recipient: target._id, actor: me._id, type: "follow" });
+        if (result.followed) await Notification.create({ recipient: req.params.id, actor: actorId, type: "follow" });
+        else await Notification.deleteOne({ recipient: req.params.id, actor: actorId, type: "follow" });
       } catch (notificationError) {
         console.error("Takip bildirimi kaydedilemedi:", notificationError.message);
       }
     }
-    const updated = await User.findById(target._id).select("followers").lean();
-    return res.json({ followed, followersCount: updated.followers.length });
+    return res.json({ followed: result.followed, followersCount: result.followersCount });
   } catch (error) { return next(error); }
 });
 
