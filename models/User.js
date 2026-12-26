@@ -48,6 +48,8 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: ""
     },
+    avatarCustomized: { type: Boolean, default: false },
+    avatarUploadId: { type: String, default: "", select: false },
     githubUrl: {
       type: String,
       trim: true,

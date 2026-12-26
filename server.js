@@ -157,7 +157,7 @@ function requireFirebaseUser(req, res, next) {
       }
 
       try {
-        let user = await User.findOne({ firebaseUid: claims.sub });
+        let user = await User.findOne({ firebaseUid: claims.sub }).select("+avatarUploadId");
         if (!user) {
           const emailPart = String(claims.email || "buildlab")
             .split("@")[0]
@@ -172,7 +172,7 @@ function requireFirebaseUser(req, res, next) {
             avatarUrl: claims.picture || "",
             password: crypto.randomBytes(32).toString("hex"),
           });
-        } else if (claims.picture && !user.avatarUrl) {
+        } else if (claims.picture && !user.avatarUrl && !user.avatarCustomized) {
           user.avatarUrl = claims.picture;
           await user.save();
         }
@@ -856,7 +856,8 @@ app.delete("/api/users/me", requireFirebaseUser, async (req, res, next) => {
   } catch (error) { return next(error); }
 });
 
-app.patch("/api/users/me/profile", requireFirebaseUser, async (req, res, next) => {
+app.patch("/api/users/me/profile", requireFirebaseUser, postUpload.single("image"), async (req, res, next) => {
+  let newAvatarId;
   try {
     const input = req.body || {};
     const updates = {};
@@ -870,14 +871,39 @@ app.patch("/api/users/me/profile", requireFirebaseUser, async (req, res, next) =
     if (updates.fullName === "" || (updates.username !== undefined && !/^[a-zA-Z0-9_]{3,30}$/.test(updates.username))) {
       return res.status(400).json({ message: "Ad veya kullanıcı adı geçersiz." });
     }
-    if (Array.isArray(input.skills)) {
-      updates.skills = input.skills.filter(v => typeof v === "string").map(v => v.trim().slice(0, 30)).filter(Boolean).slice(0, 12);
+    let skills = input.skills;
+    if (typeof skills === "string") {
+      try { skills = JSON.parse(skills); } catch { return res.status(400).json({ message: "Yetenekler geçersiz." }); }
+    }
+    if (Array.isArray(skills)) {
+      updates.skills = skills.filter(v => typeof v === "string").map(v => v.trim().slice(0, 30)).filter(Boolean).slice(0, 12);
+    }
+    if (req.file) {
+      const bytes = req.file.buffer;
+      const validImage = (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) ||
+        bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ||
+        ["GIF87a", "GIF89a"].includes(bytes.subarray(0, 6).toString("ascii")) ||
+        (bytes.subarray(0, 4).toString("ascii") === "RIFF" && bytes.subarray(8, 12).toString("ascii") === "WEBP");
+      if (!validImage) return res.status(400).json({ message: "Geçerli bir fotoğraf seç." });
+      newAvatarId = await storePostUpload(req.file);
+      updates.avatarUrl = `${req.protocol}://${req.get("host")}/api/uploads/${newAvatarId}`;
+      updates.avatarUploadId = newAvatarId;
+      updates.avatarCustomized = true;
+    } else if (input.removeAvatar === true || input.removeAvatar === "true") {
+      updates.avatarUrl = "";
+      updates.avatarUploadId = "";
+      updates.avatarCustomized = true;
     }
     const person = await User.findByIdAndUpdate(req.buildlabUser._id, { $set: updates }, { new: true, runValidators: true })
       .select("fullName username role skills bio avatarUrl githubUrl portfolioUrl");
     if (!person) return res.status(404).json({ message: "Hesap bulunamadı." });
+    if (updates.avatarCustomized && req.buildlabUser.avatarUploadId &&
+        req.buildlabUser.avatarUploadId !== newAvatarId) {
+      await postUploadBucket.delete(new mongoose.Types.ObjectId(req.buildlabUser.avatarUploadId)).catch(() => {});
+    }
     return res.json(person);
   } catch (error) {
+    if (newAvatarId) await postUploadBucket.delete(new mongoose.Types.ObjectId(newAvatarId)).catch(() => {});
     if (error.code === 11000) return res.status(409).json({ message: "Bu kullanıcı adı kullanılıyor." });
     return next(error);
   }

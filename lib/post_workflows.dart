@@ -141,7 +141,10 @@ class _ComposerPhoto {
     ];
   }
 
-  Future<Uint8List> render() async {
+  Future<Uint8List> render({
+    int maxSize = 1280,
+    Offset offset = Offset.zero,
+  }) async {
     var source = bytes;
     if (source == null && url.isNotEmpty) {
       final response = await http
@@ -160,12 +163,17 @@ class _ComposerPhoto {
     final sw = (rotated ? original.height : original.width).toDouble();
     final sh = (rotated ? original.width : original.height).toDouble();
     final ar = aspect ?? sw / sh;
-    final width = (ar >= 1 ? 1280 : 1280 * ar).round().clamp(1, 1280);
-    final height = (ar >= 1 ? 1280 / ar : 1280).round().clamp(1, 1280);
+    final width = (ar >= 1 ? maxSize : maxSize * ar).round().clamp(1, maxSize);
+    final height = (ar >= 1 ? maxSize / ar : maxSize).round().clamp(1, maxSize);
     final scale = (width / sw > height / sh ? width / sw : height / sh) * zoom;
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder);
-    canvas.translate(width / 2, height / 2);
+    final maxX = ((sw * scale - width) / 2).clamp(0.0, double.infinity);
+    final maxY = ((sh * scale - height) / 2).clamp(0.0, double.infinity);
+    canvas.translate(
+      width / 2 + (offset.dx * width).clamp(-maxX, maxX),
+      height / 2 + (offset.dy * height).clamp(-maxY, maxY),
+    );
     canvas.rotate(turns * 1.5707963267948966);
     canvas.scale(scale);
     canvas.drawImageRect(

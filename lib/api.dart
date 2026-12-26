@@ -185,13 +185,58 @@ class KariyerApi {
   static Future<Map<String, dynamic>> updateProfile({
     required String idToken,
     required Map<String, dynamic> profile,
+    Uint8List? avatarBytes,
+    bool removeAvatar = false,
   }) async {
-    final response = await _request(
-      'PATCH',
-      '/api/users/me/profile',
-      idToken: idToken,
-      body: profile,
-    );
+    dynamic response;
+    if (avatarBytes == null && !removeAvatar) {
+      response = await _request(
+        'PATCH',
+        '/api/users/me/profile',
+        idToken: idToken,
+        body: profile,
+      );
+    } else {
+      final request = http.MultipartRequest(
+        'PATCH',
+        Uri.parse(baseUrl).resolve('/api/users/me/profile'),
+      )..headers['Authorization'] = 'Bearer $idToken';
+      for (final entry in profile.entries) {
+        request.fields[entry.key] = entry.value is String
+            ? entry.value as String
+            : jsonEncode(entry.value);
+      }
+      if (removeAvatar) request.fields['removeAvatar'] = 'true';
+      if (avatarBytes != null) {
+        request.files.add(
+          http.MultipartFile.fromBytes(
+            'image',
+            avatarBytes,
+            filename: 'profile.png',
+            contentType: MediaType('image', 'png'),
+          ),
+        );
+      }
+      try {
+        final result = await http.Response.fromStream(
+          await request.send().timeout(const Duration(seconds: 60)),
+        ).timeout(const Duration(seconds: 60));
+        response = jsonDecode(result.body);
+        if (result.statusCode < 200 || result.statusCode >= 300) {
+          throw KariyerApiException(
+            response is Map
+                ? response['message']?.toString() ?? 'Profil kaydedilemedi.'
+                : 'Profil kaydedilemedi.',
+          );
+        }
+      } on KariyerApiException {
+        rethrow;
+      } catch (_) {
+        throw const KariyerApiException(
+          'Profil fotoğrafı kaydedilemedi. Bağlantını kontrol et.',
+        );
+      }
+    }
     if (response is! Map<String, dynamic>) {
       throw const KariyerApiException('Profil kaydedilemedi.');
     }

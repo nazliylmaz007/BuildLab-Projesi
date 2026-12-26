@@ -419,6 +419,130 @@ class _EditProfilePageState extends State<_EditProfilePage> {
     text: (widget.profile['skills'] as List? ?? const []).join(', '),
   );
   bool _saving = false;
+  Uint8List? _avatarBytes;
+  bool _removeAvatar = false;
+
+  Future<void> _chooseAvatar(ImageSource source) async {
+    try {
+      final photo = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: 1800,
+        maxHeight: 1800,
+        imageQuality: 90,
+      );
+      if (photo == null || !mounted) return;
+      final bytes = await photo.readAsBytes();
+      if (!mounted) return;
+      final cropped = await Navigator.of(context).push<Uint8List>(
+        MaterialPageRoute<Uint8List>(
+          builder: (_) => _AvatarCropPage(bytes: bytes),
+        ),
+      );
+      if (cropped != null && mounted)
+        setState(() {
+          _avatarBytes = cropped;
+          _removeAvatar = false;
+        });
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Fotoğraf açılamadı. Tekrar dene.')),
+        );
+    }
+  }
+
+  Future<void> _avatarOptions() async {
+    final url = _removeAvatar ? '' : _string(widget.profile['avatarUrl']);
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const ListTile(
+              title: Text(
+                'Profil fotoğrafı',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+            if (_avatarBytes != null || url.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.visibility_outlined),
+                title: const Text('Fotoğrafı görüntüle'),
+                onTap: () => Navigator.pop(sheet, 'view'),
+              ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Galeriden seç'),
+              onTap: () => Navigator.pop(sheet, 'gallery'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.camera_alt_outlined),
+              title: const Text('Fotoğraf çek'),
+              onTap: () => Navigator.pop(sheet, 'camera'),
+            ),
+            if (_avatarBytes != null || url.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.delete_outline, color: Colors.red),
+                title: const Text(
+                  'Fotoğrafı kaldır',
+                  style: TextStyle(color: Colors.red),
+                ),
+                onTap: () => Navigator.pop(sheet, 'remove'),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'gallery' || action == 'camera') {
+      await _chooseAvatar(
+        action == 'camera' ? ImageSource.camera : ImageSource.gallery,
+      );
+    } else if (action == 'remove') {
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Fotoğraf kaldırılsın mı?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('İptal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Kaldır'),
+            ),
+          ],
+        ),
+      );
+      if (confirm == true && mounted)
+        setState(() {
+          _avatarBytes = null;
+          _removeAvatar = true;
+        });
+    } else if (action == 'view') {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: const Text('Profil fotoğrafı')),
+            body: Center(
+              child: InteractiveViewer(
+                child: _avatarBytes != null
+                    ? Image.memory(_avatarBytes!)
+                    : Image.network(
+                        url,
+                        errorBuilder: (_, _, _) =>
+                            const Text('Fotoğraf yüklenemedi.'),
+                      ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+  }
+
   @override
   void dispose() {
     for (final c in [_name, _username, _bio, _github, _skills]) {
@@ -438,6 +562,8 @@ class _EditProfilePageState extends State<_EditProfilePage> {
         throw const KariyerApiException('Oturum yenilenemedi.');
       final result = await KariyerApi.updateProfile(
         idToken: token,
+        avatarBytes: _avatarBytes,
+        removeAvatar: _removeAvatar,
         profile: {
           'fullName': _name.text,
           'username': _username.text,
@@ -476,16 +602,39 @@ class _EditProfilePageState extends State<_EditProfilePage> {
         LabPanel(
           child: Row(
             children: [
-              LabAvatar(
-                name: _name.text,
-                url: _string(widget.profile['avatarUrl']),
-                radius: 30,
+              InkWell(
+                customBorder: const CircleBorder(),
+                onTap: _saving ? null : _avatarOptions,
+                child: _avatarBytes != null
+                    ? CircleAvatar(
+                        radius: 30,
+                        backgroundImage: MemoryImage(_avatarBytes!),
+                      )
+                    : LabAvatar(
+                        name: _name.text,
+                        url: _removeAvatar
+                            ? ''
+                            : _string(widget.profile['avatarUrl']),
+                        radius: 30,
+                      ),
               ),
               const SizedBox(width: 14),
-              const Expanded(
-                child: Text(
-                  'Profil bilgileri',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Profil fotoğrafı',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _saving ? null : _avatarOptions,
+                      child: const Text('Fotoğrafı değiştir'),
+                    ),
+                  ],
                 ),
               ),
             ],
@@ -540,6 +689,149 @@ class _EditProfilePageState extends State<_EditProfilePage> {
           onPressed: _saving ? null : _save,
           child: Text(_saving ? 'Kaydediliyor...' : 'Değişiklikleri Kaydet'),
         ),
+      ),
+    ),
+  );
+}
+
+class _AvatarCropPage extends StatefulWidget {
+  const _AvatarCropPage({required this.bytes});
+  final Uint8List bytes;
+  @override
+  State<_AvatarCropPage> createState() => _AvatarCropPageState();
+}
+
+class _AvatarCropPageState extends State<_AvatarCropPage> {
+  double _zoom = 1, _startZoom = 1;
+  Offset _offset = Offset.zero,
+      _startOffset = Offset.zero,
+      _startFocal = Offset.zero;
+  int _turns = 0;
+  bool _busy = false;
+
+  Offset _limit(Offset value) {
+    final limit = (_zoom - 1) / 2;
+    return Offset(value.dx.clamp(-limit, limit), value.dy.clamp(-limit, limit));
+  }
+
+  Future<void> _finish() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final photo = _ComposerPhoto(bytes: widget.bytes)
+        ..ratio = '1:1'
+        ..turns = _turns
+        ..zoom = _zoom;
+      final bytes = await photo.render(maxSize: 512, offset: _offset);
+      if (mounted) Navigator.pop(context, bytes);
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Fotoğraf düzenlenemedi. Başka bir fotoğraf seç.'),
+          ),
+        );
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Fotoğrafı ayarla'),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : _finish,
+          child: const Text('Bitti'),
+        ),
+      ],
+    ),
+    body: SafeArea(
+      child: Column(
+        children: [
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'Fotoğrafı sürükle veya yakınlaştır. Profilinde daire şeklinde görünecek.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+          Expanded(
+            child: Center(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final size = constraints.maxWidth < constraints.maxHeight
+                      ? constraints.maxWidth
+                      : constraints.maxHeight;
+                  return SizedBox.square(
+                    dimension: size,
+                    child: GestureDetector(
+                      onScaleStart: (details) {
+                        _startZoom = _zoom;
+                        _startOffset = _offset;
+                        _startFocal = details.localFocalPoint;
+                      },
+                      onScaleUpdate: (details) => setState(() {
+                        _zoom = (_startZoom * details.scale).clamp(1.0, 3.0);
+                        _offset = _limit(
+                          _startOffset +
+                              (details.localFocalPoint - _startFocal) / size,
+                        );
+                      }),
+                      child: ClipOval(
+                        child: Transform.translate(
+                          offset: _offset * size,
+                          child: Transform.scale(
+                            scale: _zoom,
+                            child: RotatedBox(
+                              quarterTurns: _turns,
+                              child: Image.memory(
+                                widget.bytes,
+                                fit: BoxFit.cover,
+                                width: size,
+                                height: size,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Row(
+              children: [
+                const Icon(Icons.zoom_out),
+                Expanded(
+                  child: Slider(
+                    min: 1,
+                    max: 3,
+                    value: _zoom,
+                    onChanged: (value) => setState(() {
+                      _zoom = value;
+                      _offset = _limit(_offset);
+                    }),
+                  ),
+                ),
+                const Icon(Icons.zoom_in),
+              ],
+            ),
+          ),
+          TextButton.icon(
+            onPressed: () => setState(() {
+              _turns = (_turns + 1) % 4;
+              _offset = Offset.zero;
+            }),
+            icon: const Icon(Icons.rotate_right),
+            label: const Text('Döndür'),
+          ),
+          const SizedBox(height: 12),
+        ],
       ),
     ),
   );

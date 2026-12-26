@@ -537,13 +537,10 @@ class _PostCard extends StatelessWidget {
                               ),
                             ),
                           ),
-                    child: CircleAvatar(
+                    child: LabAvatar(
+                      name: name,
+                      url: _string(author['avatarUrl']),
                       radius: 21,
-                      backgroundColor: const Color(0xFFE5ECF8),
-                      child: Text(
-                        name.isNotEmpty ? name[0] : 'A',
-                        style: const TextStyle(color: _blue),
-                      ),
                     ),
                   ),
                   const SizedBox(width: 10),
