@@ -132,12 +132,13 @@ class KariyerApi {
   static Future<Map<String, dynamic>> toggleFollow({
     required String idToken,
     required String userId,
+    required bool followed,
   }) async {
     final response = await _request(
       'POST',
       '/api/users/${Uri.encodeComponent(userId)}/follow',
       idToken: idToken,
-      body: const {},
+      body: {'followed': followed},
     );
     if (response is! Map<String, dynamic>)
       throw const KariyerApiException('Takip işlemi tamamlanamadı.');

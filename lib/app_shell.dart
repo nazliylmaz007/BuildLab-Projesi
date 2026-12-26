@@ -944,7 +944,14 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
       final token = await user.getIdToken();
       if (token == null)
         throw const KariyerApiException('Oturum yenilenemedi.');
-      await KariyerApi.toggleFollow(idToken: token, userId: widget.userId);
+      final result = await KariyerApi.toggleFollow(
+        idToken: token,
+        userId: widget.userId,
+        followed: profile['followed'] != true,
+      );
+      if (result['followed'] is! bool) {
+        throw const KariyerApiException('Takip durumu sunucudan alınamadı.');
+      }
       if (mounted) setState(() => _profile = _load());
     } catch (error) {
       if (mounted)

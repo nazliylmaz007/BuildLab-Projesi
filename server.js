@@ -621,17 +621,22 @@ app.post("/api/users/:id/follow", requireFirebaseUser, async (req, res, next) =>
     if (!target) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
     const me = req.buildlabUser;
     const alreadyFollowing = me.following.some((id) => id.equals(target._id));
-    if (alreadyFollowing) {
-      me.following.pull(target._id);
-      target.followers.pull(me._id);
-      await Notification.deleteOne({ recipient: target._id, actor: me._id, type: "follow" });
-    } else {
-      me.following.addToSet(target._id);
-      target.followers.addToSet(me._id);
-      await Notification.create({ recipient: target._id, actor: me._id, type: "follow" });
+    const followed = typeof req.body?.followed === "boolean" ? req.body.followed : !alreadyFollowing;
+    const operation = followed ? "$addToSet" : "$pull";
+    await Promise.all([
+      User.updateOne({ _id: me._id }, { [operation]: { following: target._id } }),
+      User.updateOne({ _id: target._id }, { [operation]: { followers: me._id } }),
+    ]);
+    if (followed !== alreadyFollowing) {
+      try {
+        if (followed) await Notification.create({ recipient: target._id, actor: me._id, type: "follow" });
+        else await Notification.deleteOne({ recipient: target._id, actor: me._id, type: "follow" });
+      } catch (notificationError) {
+        console.error("Takip bildirimi kaydedilemedi:", notificationError.message);
+      }
     }
-    await Promise.all([me.save(), target.save()]);
-    return res.json({ followed: !alreadyFollowing, followersCount: target.followers.length });
+    const updated = await User.findById(target._id).select("followers").lean();
+    return res.json({ followed, followersCount: updated.followers.length });
   } catch (error) { return next(error); }
 });
 
