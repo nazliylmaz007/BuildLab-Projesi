@@ -1,10 +1,12 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_shell.dart';
 import 'api.dart';
+import 'design_system.dart';
 import 'firebase_options.dart';
 
 Future<void> main() async {
@@ -17,10 +19,10 @@ Future<void> main() async {
   runApp(const KariyerApp());
 }
 
-const Color pageColor = Color(0xFFF8FAFC);
+const Color pageColor = labBackground;
 const Color inkColor = Color(0xFF0F172A);
 const Color mutedColor = Color(0xFF64748B);
-const Color primaryColor = Color(0xFF607CBC);
+const Color primaryColor = labBlue;
 const Color editorColor = Color(0xFF061A49);
 
 class KariyerApp extends StatelessWidget {
@@ -28,23 +30,22 @@ class KariyerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'BuildLab',
-      theme: ThemeData(
-        useMaterial3: true,
-        scaffoldBackgroundColor: pageColor,
-        colorScheme: ColorScheme.fromSeed(seedColor: primaryColor),
-      ),
-      builder: (context, child) => Container(
-        color: const Color(0xFFE9EDF4),
-        alignment: Alignment.center,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 430),
-          child: child,
+    return ListenableBuilder(
+      listenable: labThemeController,
+      builder: (context, _) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'BuildLab',
+        theme: labThemeController.theme,
+        builder: (context, child) => Container(
+          color: const Color(0xFFE9EDF4),
+          alignment: Alignment.center,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 430),
+            child: child,
+          ),
         ),
+        home: const AuthGate(),
       ),
-      home: const AuthGate(),
     );
   }
 }
@@ -181,156 +182,104 @@ class _KariyerKesfetSayfasiState extends State<KariyerKesfetSayfasi> {
       .toList(growable: false);
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
-          children: [
-            const _BaslikCubugu(title: 'Kariyer keşfet', showBack: true),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(15, 17, 25, 0),
-              child: SizedBox(
-                height: 38,
-                child: TextField(
-                  onChanged: (value) => setState(() => _arama = value),
-                  decoration: InputDecoration(
-                    hintText: 'Rol ve meslek ara...',
-                    hintStyle: const TextStyle(
-                      color: Color(0xFF909090),
-                      fontSize: 14,
-                    ),
-                    prefixIcon: const Icon(
-                      Icons.search,
-                      color: Color(0xFF909090),
-                      size: 21,
-                    ),
-                    filled: true,
-                    fillColor: Colors.white,
-                    contentPadding: EdgeInsets.zero,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide.none,
-                    ),
-                  ),
-                ),
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Column(
+        children: [
+          LabHeader(
+            title: 'Kariyer Keşfet',
+            onBack: Navigator.canPop(context)
+                ? () => Navigator.pop(context)
+                : null,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: TextField(
+              onChanged: (value) => setState(() {
+                _arama = value;
+              }),
+              decoration: const InputDecoration(
+                hintText: 'Rol ve meslek ara...',
+                prefixIcon: Icon(Icons.search),
               ),
             ),
-            SizedBox(
-              height: 57,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(15, 8, 10, 0),
-                child: Row(
-                  children: [
-                    for (final category in const [
-                      'Tümü',
-                      'Yazılım',
-                      'Tasarım',
-                      'Veri & Yapay Zeka',
-                    ])
-                      Padding(
-                        padding: const EdgeInsets.only(right: 21),
-                        child: InkWell(
-                          onTap: () => setState(() => _kategori = category),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              Text(
-                                category,
-                                style: TextStyle(
-                                  color: _kategori == category
-                                      ? primaryColor
-                                      : const Color(0xFF909090),
-                                  fontSize: 14,
-                                  fontWeight: _kategori == category
-                                      ? FontWeight.w600
-                                      : FontWeight.w500,
-                                ),
-                              ),
-                              const SizedBox(height: 7),
-                              Container(
-                                height: 3,
-                                width: category == 'Tümü' ? 40 : null,
-                                constraints: category == 'Tümü'
-                                    ? null
-                                    : const BoxConstraints(minWidth: 0),
-                                decoration: BoxDecoration(
-                                  color: _kategori == category
-                                      ? primaryColor
-                                      : Colors.transparent,
-                                  borderRadius: BorderRadius.circular(8),
-                                ),
-                              ),
-                            ],
-                          ),
+          ),
+          SizedBox(
+            height: 38,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              children: [
+                for (final category in const [
+                  'Tümü',
+                  'Yazılım',
+                  'Tasarım',
+                  'Veri & Yapay Zeka',
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(category),
+                      selected: _kategori == category,
+                      onSelected: (_) => setState(() {
+                        _kategori = category;
+                      }),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 13, 16, 9),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Popüler Meslekler',
+                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          Expanded(
+            child: FutureBuilder<List<Meslek>>(
+              future: _kariyerler,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState != ConnectionState.done)
+                  return const Center(child: CircularProgressIndicator());
+                if (snapshot.hasError)
+                  return _YuklemeHatasi(
+                    mesaj: snapshot.error.toString(),
+                    yenidenDene: () => setState(() {
+                      _kariyerler = _kariyerleriYukle();
+                    }),
+                  );
+                final careers = _filtrele(snapshot.data ?? const []);
+                if (careers.isEmpty)
+                  return const Center(
+                    child: Text('Bu aramada meslek bulunamadı.'),
+                  );
+                return ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
+                  itemCount: careers.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 9),
+                  itemBuilder: (context, i) {
+                    final career = careers[i];
+                    return _MeslekSatiri(
+                      meslek: career,
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => MeslekDetaySayfasi(meslek: career),
                         ),
                       ),
-                  ],
-                ),
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(15, 10, 15, 7),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Popüler Meslekler',
-                  style: TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                    color: inkColor,
-                  ),
-                ),
-              ),
-            ),
-            Expanded(
-              child: FutureBuilder<List<Meslek>>(
-                future: _kariyerler,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  if (snapshot.hasError) {
-                    return _YuklemeHatasi(
-                      mesaj: snapshot.error.toString(),
-                      yenidenDene: () =>
-                          setState(() { _kariyerler = _kariyerleriYukle(); }),
                     );
-                  }
-                  final kariyerler = _filtrele(snapshot.data ?? const []);
-                  if (kariyerler.isEmpty) {
-                    return const Center(
-                      child: Text('Bu aramada meslek bulunamadı.'),
-                    );
-                  }
-                  return ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 0, 58),
-                    itemCount: kariyerler.length,
-                    separatorBuilder: (context, index) => const Padding(
-                      padding: EdgeInsets.only(left: 49),
-                      child: Divider(height: 1, color: Color(0xFF9B9B9B)),
-                    ),
-                    itemBuilder: (context, index) {
-                      final meslek = kariyerler[index];
-                      return _MeslekSatiri(
-                        meslek: meslek,
-                        onTap: () => Navigator.push(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => MeslekDetaySayfasi(meslek: meslek),
-                          ),
-                        ),
-                      );
-                    },
-                  );
-                },
-              ),
+                  },
+                );
+              },
             ),
-          ],
-        ),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _YuklemeHatasi extends StatelessWidget {
@@ -365,39 +314,6 @@ class _YuklemeHatasi extends StatelessWidget {
   );
 }
 
-class _BaslikCubugu extends StatelessWidget {
-  const _BaslikCubugu({required this.title, this.showBack = false});
-
-  final String title;
-  final bool showBack;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      height: 70,
-      child: Row(
-        children: [
-          if (showBack)
-            IconButton(
-              onPressed: () => Navigator.maybePop(context),
-              icon: const Icon(Icons.arrow_back, size: 28, color: inkColor),
-            )
-          else
-            const SizedBox(width: 16),
-          Text(
-            title,
-            style: const TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              color: inkColor,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 class _MeslekSatiri extends StatelessWidget {
   const _MeslekSatiri({required this.meslek, required this.onTap});
 
@@ -405,66 +321,40 @@ class _MeslekSatiri extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: SizedBox(
-        height: 101,
-        child: Row(
-          children: [
-            SizedBox(
-              width: 48,
-              child: Icon(meslek.ikon, size: 39, color: inkColor),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 17),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      meslek.ad,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: inkColor,
-                      ),
-                    ),
-                    const SizedBox(height: 5),
-                    Text(
-                      meslek.aciklama,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: mutedColor,
-                      ),
-                    ),
-                    const SizedBox(height: 7),
-                    Text(
-                      [
-                        meslek.sirket,
-                        meslek.konum,
-                      ].where((value) => value.isNotEmpty).join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF909090),
-                      ),
-                    ),
-                  ],
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(14),
+    onTap: onTap,
+    child: LabPanel(
+      child: Row(
+        children: [
+          LabIconBox(icon: meslek.ikon),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  meslek.ad,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 3),
+                Text(
+                  meslek.aciklama,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: labMuted),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-          ],
-        ),
+          ),
+          const Icon(Icons.chevron_right, color: labMuted),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }
 
 class MeslekDetaySayfasi extends StatefulWidget {
@@ -486,179 +376,150 @@ class _MeslekDetaySayfasiState extends State<MeslekDetaySayfasi> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Column(
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Meslek Tanıtımı')),
+    body: FutureBuilder<Map<String, dynamic>>(
+      future: _detay,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done)
+          return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError)
+          return _YuklemeHatasi(
+            mesaj: snapshot.error.toString(),
+            yenidenDene: () => setState(() {
+              _detay = KariyerApi.career(widget.meslek.slug);
+            }),
+          );
+        final data = snapshot.data ?? const <String, dynamic>{};
+        final career = data['career'] is Map<String, dynamic>
+            ? Meslek.fromJson(data['career'])
+            : widget.meslek;
+        final events = (data['events'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>();
+        return ListView(
+          padding: const EdgeInsets.all(16),
           children: [
-            const _BaslikCubugu(title: '', showBack: true),
-            Expanded(
-              child: FutureBuilder<Map<String, dynamic>>(
-                future: _detay,
-                builder: (context, snapshot) {
-                  if (snapshot.connectionState != ConnectionState.done) {
-                    return const Center(child: CircularProgressIndicator());
-                  }
-                  if (snapshot.hasError) {
-                    return _YuklemeHatasi(
-                      mesaj: snapshot.error.toString(),
-                      yenidenDene: () => setState(
-                        () => _detay = KariyerApi.career(widget.meslek.slug),
-                      ),
-                    );
-                  }
-
-                  final payload = snapshot.data ?? const <String, dynamic>{};
-                  final rawCareer = payload['career'];
-                  final career = rawCareer is Map<String, dynamic>
-                      ? Meslek.fromJson(rawCareer)
-                      : widget.meslek;
-                  final rawEvents = payload['events'];
-                  final events = rawEvents is List
-                      ? rawEvents.whereType<Map<String, dynamic>>().toList()
-                      : const <Map<String, dynamic>>[];
-
-                  return ListView(
-                    padding: const EdgeInsets.fromLTRB(26, 0, 20, 24),
+            LabPanel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     children: [
-                      Text(
-                        career.ad,
-                        style: const TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w700,
-                          color: inkColor,
-                        ),
-                      ),
-                      if (career.sirket.isNotEmpty ||
-                          career.konum.isNotEmpty) ...[
-                        const SizedBox(height: 7),
-                        Text(
-                          [
-                            career.sirket,
-                            career.konum,
-                          ].where((value) => value.isNotEmpty).join(' · '),
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: mutedColor,
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 20),
-                      const Text(
-                        'Rol hakkında',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                          color: inkColor,
-                        ),
-                      ),
-                      const SizedBox(height: 7),
-                      Text(
-                        career.aciklama,
-                        style: const TextStyle(
-                          fontSize: 16,
-                          height: 1.42,
-                          color: mutedColor,
-                        ),
-                      ),
-                      if (career.beceriler.isNotEmpty) ...[
-                        const SizedBox(height: 22),
-                        const Text(
-                          'Beceriler',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w600,
-                            color: inkColor,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        Wrap(
-                          spacing: 8,
-                          runSpacing: 8,
+                      LabIconBox(icon: career.ikon),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            for (final skill in career.beceriler)
-                              Chip(label: Text(skill)),
+                            Text(
+                              career.kategori,
+                              style: const TextStyle(
+                                color: labMuted,
+                                fontSize: 12,
+                              ),
+                            ),
+                            Text(
+                              career.ad,
+                              style: const TextStyle(
+                                fontSize: 23,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
                           ],
                         ),
-                      ],
-                      if (career.yolHaritasi.isNotEmpty) ...[
-                        const SizedBox(height: 18),
-                        const Text(
-                          'Öğrenme yol haritası',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w600,
-                            color: inkColor,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        for (var i = 0; i < career.yolHaritasi.length; i++)
-                          ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            leading: CircleAvatar(
-                              radius: 15,
-                              child: Text('${i + 1}'),
-                            ),
-                            title: Text(career.yolHaritasi[i]),
-                          ),
-                      ],
-                      const SizedBox(height: 18),
-                      SizedBox(
-                        height: 44,
-                        child: FilledButton.icon(
-                          onPressed: () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  KodEtkinligiSayfasi(roleName: career.ad),
-                            ),
-                          ),
-                          icon: const Icon(Icons.code, size: 19),
-                          label: const Text('Kod etkinliğine başla'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: primaryColor,
-                          ),
-                        ),
-                      ),
-                      if (events.isNotEmpty) ...[
-                        const SizedBox(height: 24),
-                        const Text(
-                          'Etkinlikler',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w600,
-                            color: inkColor,
-                          ),
-                        ),
-                        for (final event in events)
-                          Card(
-                            child: ListTile(
-                              title: Text(
-                                (event['title'] ?? 'Etkinlik').toString(),
-                              ),
-                              subtitle: Text(
-                                (event['description'] ?? '').toString(),
-                              ),
-                              leading: const Icon(Icons.event_outlined),
-                            ),
-                          ),
-                      ],
-                      const SizedBox(height: 20),
-                      const Text(
-                        'Yorumlar ve yorum gönderme bu ekranda henüz sunucuya bağlı değil.',
-                        style: TextStyle(fontSize: 13, color: mutedColor),
                       ),
                     ],
-                  );
-                },
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    career.aciklama,
+                    style: const TextStyle(color: labMuted, height: 1.4),
+                  ),
+                  if (career.beceriler.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 5,
+                      children: [
+                        for (final skill in career.beceriler)
+                          Chip(
+                            label: Text(skill),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
               ),
             ),
+            const SizedBox(height: 10),
+            if (career.beceriler.isNotEmpty)
+              LabPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Temel Yetkinlikler',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 9),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 5,
+                      children: [
+                        for (final skill in career.beceriler)
+                          Chip(label: Text(skill)),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 10),
+            if (career.yolHaritasi.isNotEmpty)
+              LabPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Öğrenme Yol Haritası',
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    for (var i = 0; i < career.yolHaritasi.length; i++)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(child: Text((i + 1).toString())),
+                        title: Text(career.yolHaritasi[i]),
+                      ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => KodEtkinligiSayfasi(roleName: career.ad),
+                ),
+              ),
+              icon: const Icon(Icons.code),
+              label: const Text('Kod Yazma Alanı'),
+            ),
+            for (final event in events)
+              Card(
+                child: ListTile(
+                  title: Text((event['title'] ?? 'Etkinlik').toString()),
+                  subtitle: Text((event['description'] ?? '').toString()),
+                ),
+              ),
           ],
-        ),
-      ),
-    );
-  }
+        );
+      },
+    ),
+  );
 }
 
 class KodEtkinligiSayfasi extends StatefulWidget {
@@ -745,8 +606,7 @@ class _KodEtkinligiSayfasiState extends State<KodEtkinligiSayfasi> {
       setState(() {
         _hasRun = true;
         _success = false;
-        _output =
-            'Bu Python kodu input() ile bir cevap bekliyor. Girdi kutusuna örneğin Nazlı yazıp yeniden ÇALIŞTIR.';
+        _output = 'Bu Python kodu input() ile bir cevap bekliyor. Girdi kutusuna örneğin Nazlı yazıp yeniden ÇALIŞTIR.';
       });
       return;
     }
@@ -788,327 +648,142 @@ class _KodEtkinligiSayfasiState extends State<KodEtkinligiSayfasi> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                height: 66,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: IconButton(
-                    padding: EdgeInsets.zero,
-                    onPressed: () => Navigator.maybePop(context),
-                    icon: const Icon(
-                      Icons.arrow_back,
-                      size: 27,
-                      color: inkColor,
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Kod Yazma Alanı')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                value: _language,
+                isExpanded: true,
+                decoration: const InputDecoration(prefixIcon: Icon(Icons.code)),
+                items: [
+                  for (final language in _languages)
+                    DropdownMenuItem(
+                      value: language['id'].toString(),
+                      child: Text(language['name'].toString()),
                     ),
-                  ),
-                ),
-              ),
-              Row(
-                children: [
-                  const Text(
-                    'Kodunuz',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.black,
-                    ),
-                  ),
-                  const Spacer(),
-                  Container(
-                    height: 27,
-                    padding: const EdgeInsets.symmetric(horizontal: 11),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFD8DBED),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: _language,
-                        icon: const Icon(
-                          Icons.keyboard_arrow_down,
-                          size: 17,
-                          color: primaryColor,
-                        ),
-                        style: const TextStyle(
-                          fontSize: 15,
-                          color: primaryColor,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        items: [
-                          for (final language in _languages)
-                            DropdownMenuItem(
-                              value: language['id']?.toString(),
-                              child: Text(language['name']?.toString() ?? ''),
-                            ),
-                        ],
-                        onChanged: _diliDegistir,
-                      ),
-                    ),
-                  ),
                 ],
+                onChanged: _diliDegistir,
               ),
-              const SizedBox(height: 8),
-              Expanded(
-                flex: 6,
-                child: Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: editorColor,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    children: [
-                      Container(
-                        height: 40,
-                        decoration: const BoxDecoration(
-                          color: Color(0xFF0B4177),
-                        ),
-                        padding: const EdgeInsets.symmetric(horizontal: 11),
-                        child: const Row(
-                          children: [
-                            _WindowDot(color: Color(0xFFFF7777)),
-                            SizedBox(width: 8),
-                            _WindowDot(color: Color(0xFFFFD45D)),
-                            SizedBox(width: 8),
-                            _WindowDot(color: Color(0xFF7ED27B)),
-                          ],
-                        ),
-                      ),
-                      Expanded(
-                        child: Scrollbar(
-                          controller: _verticalController,
-                          thumbVisibility: true,
-                          child: SingleChildScrollView(
-                            controller: _verticalController,
-                            child: Scrollbar(
-                              controller: _horizontalController,
-                              thumbVisibility: true,
-                              notificationPredicate: (notification) =>
-                                  notification.metrics.axis == Axis.horizontal,
-                              child: SingleChildScrollView(
-                                controller: _horizontalController,
-                                scrollDirection: Axis.horizontal,
-                                child: SizedBox(
-                                  width: 620,
-                                  height: 345,
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      ValueListenableBuilder<TextEditingValue>(
-                                        valueListenable: _codeController,
-                                        builder: (context, value, child) {
-                                          final lineCount =
-                                              '\n'
-                                                  .allMatches(value.text)
-                                                  .length +
-                                              1;
-                                          return Container(
-                                            width: 35,
-                                            padding: const EdgeInsets.only(
-                                              left: 11,
-                                              top: 18,
-                                            ),
-                                            color: editorColor,
-                                            child: Text(
-                                              List.generate(
-                                                lineCount + 4,
-                                                (index) => '${index + 1}',
-                                              ).join('\n'),
-                                              style: const TextStyle(
-                                                fontFamily: 'monospace',
-                                                fontSize: 14,
-                                                height: 2.1,
-                                                color: Color(0xFF7888A5),
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                      ),
-                                      Expanded(
-                                        child: TextField(
-                                          controller: _codeController,
-                                          maxLines: null,
-                                          expands: true,
-                                          keyboardType: TextInputType.multiline,
-                                          textAlignVertical:
-                                              TextAlignVertical.top,
-                                          cursorColor: Colors.white,
-                                          style: const TextStyle(
-                                            fontFamily: 'monospace',
-                                            fontSize: 14,
-                                            height: 2.1,
-                                            color: Colors.white,
-                                          ),
-                                          decoration: const InputDecoration(
-                                            border: InputBorder.none,
-                                            hintText: 'Kodunu buraya yaz…',
-                                            hintStyle: TextStyle(
-                                              color: Color(0xFF7888A5),
-                                            ),
-                                            contentPadding: EdgeInsets.fromLTRB(
-                                              0,
-                                              18,
-                                              15,
-                                              28,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextField(
-                controller: _stdinController,
-                minLines: 1,
-                maxLines: 3,
-                decoration: InputDecoration(
-                  isDense: true,
-                  prefixIcon: const Icon(Icons.input, size: 18),
-                  hintText: 'input() yanıtı (ör. Nazlı)',
-                  helperText: 'Birden fazla yanıtta her satıra bir tane yaz.',
-                  filled: true,
-                  fillColor: const Color(0xFFD8DBED),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(9),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                height: 42,
-                child: FilledButton(
-                  onPressed: _isRunning ? null : _calistir,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFD8DBED),
-                    foregroundColor: primaryColor,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  child: _isRunning
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text(
-                          'ÇALIŞTIR',
-                          style: TextStyle(
-                            fontSize: 19,
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                ),
-              ),
-              const Padding(
-                padding: EdgeInsets.only(top: 24, bottom: 11),
-                child: Text(
-                  'Sonuç',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.black,
-                  ),
-                ),
-              ),
+            ),
+            const SizedBox(width: 10),
+            FilledButton.icon(
+              onPressed: _isRunning ? null : _calistir,
+              icon: const Icon(Icons.play_arrow),
+              label: Text(_isRunning ? 'Çalışıyor' : 'Çalıştır'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Container(
+          height: 340,
+          clipBehavior: Clip.antiAlias,
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E293B),
+            borderRadius: BorderRadius.circular(15),
+          ),
+          child: Column(
+            children: [
               Container(
-                width: double.infinity,
-                constraints: const BoxConstraints(
-                  minHeight: 100,
-                  maxHeight: 130,
-                ),
-                padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFD8DBED),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                height: 42,
+                color: const Color(0xFF29374A),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(
                   children: [
+                    const Icon(
+                      Icons.code,
+                      color: Colors.lightBlueAccent,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 7),
                     const Text(
-                      'Çıktı',
-                      style: TextStyle(fontSize: 14, color: Color(0xFF909090)),
-                    ),
-                    const SizedBox(height: 7),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        child: Text(
-                          _output,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            color: mutedColor,
-                          ),
-                        ),
+                      'Kodunuz',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    if (_hasRun)
-                      Row(
-                        children: [
-                          Icon(
-                            _success ? Icons.circle : Icons.info,
-                            size: 11,
-                            color: _success ? Colors.green : Colors.deepOrange,
-                          ),
-                          const SizedBox(width: 7),
-                          Expanded(
-                            child: Text(
-                              _success
-                                  ? 'Kod başarıyla çalıştı'
-                                  : 'Etkinlik sonucu',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: _success
-                                    ? Colors.green
-                                    : Colors.deepOrange,
-                              ),
-                            ),
-                          ),
-                        ],
+                    const Spacer(),
+                    IconButton(
+                      tooltip: 'Kodu kopyala',
+                      onPressed: () async {
+                        await Clipboard.setData(
+                          ClipboardData(text: _codeController.text),
+                        );
+                        if (context.mounted)
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Kod kopyalandı.')),
+                          );
+                      },
+                      icon: const Icon(
+                        Icons.copy,
+                        color: Colors.white,
+                        size: 18,
                       ),
+                    ),
                   ],
                 ),
               ),
-              const SizedBox(height: 22),
+              Expanded(
+                child: TextField(
+                  controller: _codeController,
+                  expands: true,
+                  maxLines: null,
+                  textAlignVertical: TextAlignVertical.top,
+                  keyboardType: TextInputType.multiline,
+                  cursorColor: Colors.white,
+                  style: const TextStyle(
+                    fontFamily: 'monospace',
+                    color: Colors.white,
+                    fontSize: 14,
+                    height: 1.6,
+                  ),
+                  decoration: const InputDecoration(
+                    hintText: 'Kodunu buraya yaz...',
+                    hintStyle: TextStyle(color: Colors.blueGrey),
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                  ),
+                ),
+              ),
             ],
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _WindowDot extends StatelessWidget {
-  const _WindowDot({required this.color});
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 10,
-    height: 10,
-    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _stdinController,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            hintText: 'Program girdisi (isteğe bağlı)',
+          ),
+        ),
+        const SizedBox(height: 10),
+        LabPanel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Çıktı / Konsol',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 17),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                _output,
+                style: TextStyle(
+                  fontFamily: 'monospace',
+                  color: _hasRun && !_success ? Colors.red : labMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
   );
 }

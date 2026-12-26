@@ -80,6 +80,7 @@ const userSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User"
     }],
+    blockedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     colorBlindMode: {
       type: String,
       enum: ["none", "protanopia", "deuteranopia", "tritanopia"],

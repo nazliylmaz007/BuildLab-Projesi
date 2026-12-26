@@ -16,6 +16,7 @@ const Conversation = require("./models/Conversation");
 const Message = require("./models/Message");
 const Project = require("./models/Project");
 const User = require("./models/User");
+const Report = require("./models/Report");
 const { setFollowRelationship } = require("./services/follow");
 const { getLanguages: getTioLanguages, runCode: runTioCode } = require("./tioRunner");
 
@@ -171,19 +172,35 @@ function requireFirebaseUser(req, res, next) {
             avatarUrl: claims.picture || "",
             password: crypto.randomBytes(32).toString("hex"),
           });
-        } else if (claims.name || claims.picture) {
-          if (claims.name) user.fullName = claims.name;
-          if (claims.picture) user.avatarUrl = claims.picture;
+        } else if (claims.picture && !user.avatarUrl) {
+          user.avatarUrl = claims.picture;
           await user.save();
         }
 
         req.buildlabUser = user;
+        req.firebaseClaims = claims;
         return next();
       } catch (dbError) {
         return next(dbError);
       }
     },
   );
+}
+
+function optionalFirebaseUser(req, res, next) {
+  return req.get("authorization") ? requireFirebaseUser(req, res, next) : next();
+}
+
+async function blockedBetween(first, second) {
+  return Boolean(await User.exists({ $or: [
+    { _id: first, blockedUsers: second }, { _id: second, blockedUsers: first },
+  ] }));
+}
+
+async function hiddenUsers(user) {
+  if (!user) return [];
+  const reverse = await User.find({ blockedUsers: user._id }).select("_id").lean();
+  return [...(user.blockedUsers || []), ...reverse.map(p => p._id)];
 }
 
 app.get("/api/health", (_req, res) => {
@@ -240,9 +257,47 @@ app.get("/api/events", async (_req, res, next) => {
   }
 });
 
-app.get("/api/projects", async (req, res, next) => {
+app.get("/api/projects/:id/detail", async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Proje bulunamadı." });
   try {
-    const query = {};
+    const project = await Project.findById(req.params.id)
+      .populate("owner", "fullName username role avatarUrl")
+      .populate("comments.user", "fullName username avatarUrl").lean();
+    if (!project) return res.status(404).json({ message: "Proje bulunamadı." });
+    return res.json(project);
+  } catch (error) { return next(error); }
+});
+app.post("/api/projects/:id/like", requireFirebaseUser, async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Proje bulunamadı." });
+  try {
+    const id = req.buildlabUser._id;
+    const project = await Project.findOneAndUpdate(
+      { _id: req.params.id }, [{ $set: { likes: { $cond: [
+        { $in: [id, { $ifNull: ["$likes", []] }] },
+        { $setDifference: ["$likes", [id]] },
+        { $setUnion: [{ $ifNull: ["$likes", []] }, [id]] },
+      ] } } }], { new: true },
+    ).select("likes");
+    if (!project) return res.status(404).json({ message: "Proje bulunamadı." });
+    return res.json({ liked: project.likes.some(v => v.equals(id)), likesCount: project.likes.length });
+  } catch (error) { return next(error); }
+});
+app.post("/api/projects/:id/comments", requireFirebaseUser, async (req, res, next) => {
+  const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+  if (!mongoose.isValidObjectId(req.params.id) || !text || text.length > 2000)
+    return res.status(400).json({ message: "Geçerli bir yorum gir." });
+  try {
+    const project = await Project.findByIdAndUpdate(req.params.id,
+      { $push: { comments: { user: req.buildlabUser._id, text, createdAt: new Date() } } }, { new: true })
+      .populate("comments.user", "fullName username avatarUrl");
+    if (!project) return res.status(404).json({ message: "Proje bulunamadı." });
+    return res.json(project.comments[project.comments.length - 1]);
+  } catch (error) { return next(error); }
+});
+
+app.get("/api/projects", optionalFirebaseUser, async (req, res, next) => {
+  try {
+    const query = { owner: { $nin: await hiddenUsers(req.buildlabUser) } };
     if (["project", "lab"].includes(req.query.type)) query.type = req.query.type;
     if (typeof req.query.tech === "string" && req.query.tech.trim()) {
       query.techStack = { $regex: escapeRegex(req.query.tech.trim()), $options: "i" };
@@ -305,9 +360,9 @@ app.post("/api/projects", requireFirebaseUser, async (req, res, next) => {
   }
 });
 
-app.get("/api/posts", async (req, res, next) => {
+app.get("/api/posts", optionalFirebaseUser, async (req, res, next) => {
   try {
-    const query = {};
+    const query = { author: { $nin: await hiddenUsers(req.buildlabUser) } };
     if (typeof req.query.tag === "string" && req.query.tag.trim()) {
       query.tags = { $regex: escapeRegex(req.query.tag.trim()), $options: "i" };
     }
@@ -316,7 +371,8 @@ app.get("/api/posts", async (req, res, next) => {
       .populate("author", "fullName username role avatarUrl")
       .populate("comments.user", "fullName username")
       .lean();
-    res.json(posts);
+    res.json(posts.map(post => ({ ...post, isLiked: Boolean(req.buildlabUser &&
+      (post.likes || []).some(id => id.equals(req.buildlabUser._id))) })));
   } catch (error) {
     next(error);
   }
@@ -338,6 +394,12 @@ app.get("/api/users/me/posts", requireFirebaseUser, async (req, res, next) => {
   }
 });
 
+app.patch("/api/notifications/read", requireFirebaseUser, async (req, res, next) => {
+  try {
+    await Notification.updateMany({ recipient: req.buildlabUser._id, readAt: null }, { $set: { readAt: new Date() } });
+    return res.json({ updated: true });
+  } catch (error) { return next(error); }
+});
 app.get("/api/notifications", requireFirebaseUser, async (req, res, next) => {
   try {
     const notifications = await Notification.find({ recipient: req.buildlabUser._id })
@@ -375,6 +437,8 @@ app.post("/api/conversations", requireFirebaseUser, async (req, res, next) => {
     }
     const recipient = await User.findById(recipientId).select("_id");
     if (!recipient) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
+    if (await blockedBetween(req.buildlabUser._id, recipient._id))
+      return res.status(403).json({ message: "Bu kullanıcıya mesaj gönderilemiyor." });
     let conversation = await Conversation.findOne({ participants: { $all: [req.buildlabUser._id, recipient._id], $size: 2 } });
     if (!conversation) conversation = await Conversation.create({ participants: [req.buildlabUser._id, recipient._id] });
     await conversation.populate("participants", "fullName username avatarUrl role");
@@ -411,6 +475,8 @@ app.post("/api/conversations/:id/messages", requireFirebaseUser, async (req, res
     const conversation = await Conversation.findOne({ _id: req.params.id, participants: req.buildlabUser._id });
     if (!conversation) return res.status(404).json({ message: "Sohbet bulunamadı." });
     const recipient = conversation.participants.find((person) => !person.equals(req.buildlabUser._id));
+    if (recipient && await blockedBetween(req.buildlabUser._id, recipient))
+      return res.status(403).json({ message: "Bu kullanıcıya mesaj gönderilemiyor." });
     const message = await Message.create({ conversation: conversation._id, sender: req.buildlabUser._id, text });
     conversation.lastMessage = text;
     conversation.lastMessageAt = message.createdAt;
@@ -521,10 +587,11 @@ app.post("/api/posts/:id/comments", requireFirebaseUser, async (req, res, next) 
   }
 });
 
-app.get("/api/feed/explore", async (req, res, next) => {
+app.get("/api/feed/explore", optionalFirebaseUser, async (req, res, next) => {
   try {
-    const postQuery = {};
-    const projectQuery = {};
+    const hidden = await hiddenUsers(req.buildlabUser);
+    const postQuery = { author: { $nin: hidden } };
+    const projectQuery = { owner: { $nin: hidden } };
     if (typeof req.query.topic === "string" && req.query.topic.trim()) {
       const topic = escapeRegex(req.query.topic.trim());
       postQuery.tags = { $regex: topic, $options: "i" };
@@ -548,7 +615,9 @@ app.get("/api/feed/explore", async (req, res, next) => {
         .lean(),
     ]);
     const items = [
-      ...posts.map((item) => ({ type: "post", createdAt: item.createdAt, item })),
+      ...posts.map((item) => ({ type: "post", createdAt: item.createdAt, item: {
+        ...item, isLiked: Boolean(req.buildlabUser && (item.likes || []).some(id => id.equals(req.buildlabUser._id))),
+      } })),
       ...projects.map((item) => ({ type: item.type || "project", createdAt: item.createdAt, item })),
     ].sort((left, right) => (right.item.likes?.length || 0) - (left.item.likes?.length || 0));
     res.json(items);
@@ -559,7 +628,7 @@ app.get("/api/feed/explore", async (req, res, next) => {
 
 app.get("/api/users", requireFirebaseUser, async (req, res, next) => {
   try {
-    const query = { _id: { $ne: req.buildlabUser._id } };
+    const query = { _id: { $nin: [req.buildlabUser._id, ...await hiddenUsers(req.buildlabUser)] } };
     if (typeof req.query.skill === "string" && req.query.skill.trim()) {
       query.skills = { $regex: escapeRegex(req.query.skill.trim()), $options: "i" };
     }
@@ -581,6 +650,93 @@ app.get("/api/users", requireFirebaseUser, async (req, res, next) => {
   }
 });
 
+app.get("/api/users/me/blocked", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const me = await User.findById(req.buildlabUser._id)
+      .populate("blockedUsers", "fullName username role avatarUrl").lean();
+    return res.json(me?.blockedUsers || []);
+  } catch (error) { return next(error); }
+});
+app.post("/api/users/:id/block", requireFirebaseUser, async (req, res, next) => {
+  const id = req.params.id, me = req.buildlabUser._id;
+  if (!mongoose.isValidObjectId(id) || id === me.toString() || typeof req.body?.blocked !== "boolean")
+    return res.status(400).json({ message: "Geçerli bir kullanıcı seç." });
+  try {
+    if (!await User.exists({ _id: id })) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
+    const blocked = req.body.blocked;
+    await User.updateOne({ _id: me }, blocked ? { $addToSet: { blockedUsers: id } } : { $pull: { blockedUsers: id } });
+    if (blocked) {
+      await User.updateMany({ _id: { $in: [me, id] } }, [
+        { $set: { followers: { $setDifference: ["$followers", [me, new mongoose.Types.ObjectId(id)]] },
+          following: { $setDifference: ["$following", [me, new mongoose.Types.ObjectId(id)]] } } },
+      ]);
+    }
+    return res.json({ blocked });
+  } catch (error) { return next(error); }
+});
+app.post("/api/reports", requireFirebaseUser, async (req, res, next) => {
+  const { userId, postId, reason, detail } = req.body || {};
+  const reasons = ["Spam veya yanıltıcı içerik", "Taciz veya nefret söylemi", "Telif / izinsiz kod paylaşımı", "Sahte profil", "Diğer"];
+  if (!reasons.includes(reason) || (!mongoose.isValidObjectId(userId) && !mongoose.isValidObjectId(postId)))
+    return res.status(400).json({ message: "Şikâyet bilgileri geçersiz." });
+  try {
+    await Report.create({ reporter: req.buildlabUser._id,
+      targetUser: mongoose.isValidObjectId(userId) ? userId : null,
+      post: mongoose.isValidObjectId(postId) ? postId : null,
+      reason, detail: typeof detail === "string" ? detail.slice(0, 2000) : "" });
+    return res.status(201).json({ submitted: true });
+  } catch (error) { return next(error); }
+});
+app.delete("/api/users/me", requireFirebaseUser, async (req, res, next) => {
+  if (req.body?.confirm !== "DELETE" || !req.firebaseClaims?.auth_time ||
+      Date.now() / 1000 - req.firebaseClaims.auth_time > 300) {
+    return res.status(403).json({ message: "Hesabı silmek için yeniden giriş yap." });
+  }
+  try {
+    const id = req.buildlabUser._id;
+    const posts = await Post.find({ author: id }).select("_id").lean();
+    const conversations = await Conversation.find({ participants: id }).select("_id").lean();
+    await Promise.all([
+      Post.deleteMany({ author: id }),
+      Post.updateMany({}, { $pull: { likes: id, comments: { user: id } } }),
+      Project.deleteMany({ owner: id }),
+      Notification.deleteMany({ $or: [{ recipient: id }, { actor: id }, { post: { $in: posts.map(p => p._id) } }] }),
+      Message.deleteMany({ conversation: { $in: conversations.map(c => c._id) } }),
+      Conversation.deleteMany({ participants: id }),
+      User.updateMany({}, { $pull: { followers: id, following: id } }),
+    ]);
+    await User.deleteOne({ _id: id });
+    return res.json({ deleted: true });
+  } catch (error) { return next(error); }
+});
+
+app.patch("/api/users/me/profile", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const input = req.body || {};
+    const updates = {};
+    for (const [key, max] of Object.entries({ fullName: 80, username: 30, bio: 300, githubUrl: 300, portfolioUrl: 300 })) {
+      if (typeof input[key] === "string") {
+        const value = input[key].trim();
+        if (value.length > max) return res.status(400).json({ message: "Profil alanı çok uzun." });
+        updates[key] = value;
+      }
+    }
+    if (updates.fullName === "" || (updates.username !== undefined && !/^[a-zA-Z0-9_]{3,30}$/.test(updates.username))) {
+      return res.status(400).json({ message: "Ad veya kullanıcı adı geçersiz." });
+    }
+    if (Array.isArray(input.skills)) {
+      updates.skills = input.skills.filter(v => typeof v === "string").map(v => v.trim().slice(0, 30)).filter(Boolean).slice(0, 12);
+    }
+    const person = await User.findByIdAndUpdate(req.buildlabUser._id, { $set: updates }, { new: true, runValidators: true })
+      .select("fullName username role skills bio avatarUrl githubUrl portfolioUrl");
+    if (!person) return res.status(404).json({ message: "Hesap bulunamadı." });
+    return res.json(person);
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: "Bu kullanıcı adı kullanılıyor." });
+    return next(error);
+  }
+});
+
 app.get("/api/users/me/social", requireFirebaseUser, async (req, res, next) => {
   try {
     const person = await User.findById(req.buildlabUser._id)
@@ -596,6 +752,8 @@ app.get("/api/users/me/social", requireFirebaseUser, async (req, res, next) => {
 app.get("/api/users/:id", requireFirebaseUser, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
+    if (await blockedBetween(req.buildlabUser._id, req.params.id))
+      return res.status(403).json({ message: "Bu profile erişilemiyor." });
     const person = await User.findById(req.params.id)
       .select("fullName username role skills bio avatarUrl githubUrl portfolioUrl followers following")
       .populate("followers", "fullName username avatarUrl role")
@@ -604,8 +762,10 @@ app.get("/api/users/:id", requireFirebaseUser, async (req, res, next) => {
     if (!person) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
     const followed = person.followers.some((user) => user._id.equals(req.buildlabUser._id));
     const posts = await Post.find({ author: person._id }).sort({ createdAt: -1 }).limit(30).populate("author", "fullName username role avatarUrl").lean();
+    const projects = await Project.find({ owner: person._id }).sort({ createdAt: -1 }).limit(30).lean();
     return res.json({
       ...person,
+      projects,
       isSelf: person._id.equals(req.buildlabUser._id),
       followed,
       followersCount: person.followers.length,
@@ -621,6 +781,8 @@ app.post("/api/users/:id/follow", requireFirebaseUser, async (req, res, next) =>
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
     const actorId = req.buildlabUser._id;
+    if (await blockedBetween(actorId, req.params.id))
+      return res.status(403).json({ message: "Bu kullanıcı takip edilemiyor." });
     if (req.params.id.toLowerCase() === actorId.toString().toLowerCase()) {
       return res.status(400).json({ message: "Kendi hesabını takip edemezsin." });
     }

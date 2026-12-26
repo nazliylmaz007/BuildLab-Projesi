@@ -11,8 +11,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'design_system.dart';
 
-const _blue = Color(0xFF607CBC);
+part 'profile_views.dart';
+part 'content_views.dart';
+
+const _blue = labBlue;
 const _ink = Color(0xFF0F172A);
 const _muted = Color(0xFF64748B);
 const _line = Color(0xFFE2E8F0);
@@ -38,9 +42,9 @@ class _AppShellState extends State<AppShell> {
   int _tab = 0;
   final _feedKey = GlobalKey<_FeedPageState>();
   final _profileKey = GlobalKey<_ProfilePageState>();
-  bool _dark = false;
-  bool _highContrast = false;
-  String _colorBlindMode = 'none';
+  bool _dark = labThemeController.dark;
+  bool _highContrast = labThemeController.contrast;
+  String _colorBlindMode = labThemeController.mode;
 
   Future<void> _push(Widget page) async {
     await Navigator.of(context)
@@ -66,39 +70,16 @@ class _AppShellState extends State<AppShell> {
       'tritanopia' => const Color(0xFFD55E00),
       _ => _blue,
     };
-    final brightness = _dark ? Brightness.dark : Brightness.light;
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: accessibilitySeed,
-      brightness: brightness,
+    final theme = labTheme(
+      brightness: _dark ? Brightness.dark : Brightness.light,
+      seed: accessibilitySeed,
+      highContrast: _highContrast,
     );
-    final accessibleColorScheme = _highContrast
-        ? colorScheme.copyWith(
-            primary: _dark ? Colors.white : Colors.black,
-            onPrimary: _dark ? Colors.black : Colors.white,
-            surface: _dark ? Colors.black : Colors.white,
-            onSurface: _dark ? Colors.white : Colors.black,
-            outline: _dark ? Colors.white : Colors.black,
-          )
-        : colorScheme;
-    final theme = _dark
-        ? ThemeData.dark(useMaterial3: true).copyWith(
-            scaffoldBackgroundColor: _highContrast
-                ? Colors.black
-                : const Color(0xFF121212),
-            colorScheme: accessibleColorScheme,
-          )
-        : ThemeData(
-            useMaterial3: true,
-            scaffoldBackgroundColor: _highContrast
-                ? Colors.white
-                : const Color(0xFFF8FAFC),
-            colorScheme: accessibleColorScheme,
-          );
     final pages = <Widget>[
       FeedPage(key: _feedKey, onCompose: _compose),
-      ExplorePage(onOpenCareer: () => setState(() => _tab = 2)),
+      ExplorePage(onOpenCareer: () => setState(() => _tab = 3)),
+      const ProjectsPage(),
       Builder(builder: widget.careerBuilder),
-      ProjectsPage(),
       const MessagesPage(),
       ProfilePage(
         key: _profileKey,
@@ -110,12 +91,15 @@ class _AppShellState extends State<AppShell> {
             colorBlindMode: _colorBlindMode,
             onThemeChanged: (value) {
               setState(() => _dark = value);
+              labThemeController.update(dark: value);
             },
             onHighContrastChanged: (value) {
               setState(() => _highContrast = value);
+              labThemeController.update(contrast: value);
             },
             onColorBlindModeChanged: (value) {
               setState(() => _colorBlindMode = value);
+              labThemeController.update(mode: value);
             },
           ),
         ),
@@ -127,46 +111,92 @@ class _AppShellState extends State<AppShell> {
         body: SafeArea(
           child: IndexedStack(index: _tab, children: pages),
         ),
-          floatingActionButton: _tab == 0
-            ? FloatingActionButton(
-                onPressed: _compose,
-                child: const Icon(Icons.add),
-              )
-            : null,
-        bottomNavigationBar: NavigationBar(
-          selectedIndex: _tab,
-          onDestinationSelected: (value) {
+        bottomNavigationBar: _LabNavigation(
+          selected: _tab,
+          onSelected: (value) {
             setState(() => _tab = value);
             if (value == 5) _profileKey.currentState?.reloadPosts();
           },
-          height: 68,
-          labelBehavior: NavigationDestinationLabelBehavior.onlyShowSelected,
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.home_outlined),
-              selectedIcon: Icon(Icons.home),
-              label: 'Ana sayfa',
-            ),
-            NavigationDestination(icon: Icon(Icons.search), label: 'Keşfet'),
-            NavigationDestination(
-              icon: Icon(Icons.work_outline),
-              label: 'Kariyer',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.folder_open_outlined),
-              label: 'Projeler',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.chat_bubble_outline),
-              selectedIcon: Icon(Icons.chat_bubble),
-              label: 'Mesajlar',
-            ),
-            NavigationDestination(
-              icon: Icon(Icons.person_outline),
-              selectedIcon: Icon(Icons.person),
-              label: 'Profil',
-            ),
-          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LabNavigation extends StatelessWidget {
+  const _LabNavigation({required this.selected, required this.onSelected});
+  final int selected;
+  final ValueChanged<int> onSelected;
+  static const labels = [
+    'Ana Sayfa',
+    'Keşfet',
+    'Projeler',
+    'Kariyer',
+    'Mesajlar',
+    'Profil',
+  ];
+  static const icons = [
+    Icons.home_outlined,
+    Icons.explore_outlined,
+    Icons.folder_open_outlined,
+    Icons.work_outline,
+    Icons.chat_bubble_outline,
+    Icons.person_outline,
+  ];
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surface,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 56,
+          child: Row(
+            children: [
+              for (var i = 0; i < labels.length; i++)
+                Expanded(
+                  child: InkWell(
+                    onTap: () => onSelected(i),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 42,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            color: selected == i
+                                ? colors.primary.withValues(alpha: .12)
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Icon(
+                            icons[i],
+                            size: 18,
+                            color: selected == i ? colors.primary : labMuted,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          labels[i],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: selected == i
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                            color: selected == i
+                                ? colors.primary
+                                : colors.onSurface,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -191,47 +221,31 @@ class _PageHeader extends StatelessWidget {
   final Widget? trailing;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(18, 5, 12, 8),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            title,
-            style: const TextStyle(
-              fontSize: 23,
-              fontWeight: FontWeight.w700,
-              color: _ink,
-            ),
-          ),
+  Widget build(BuildContext context) => LabHeader(
+    title: title,
+    actions: [
+      if (onSearch != null)
+        LabIconBox(icon: Icons.search, onTap: onSearch, tooltip: 'Ara'),
+      if (onMessages != null)
+        LabIconBox(
+          icon: Icons.chat_bubble_outline,
+          onTap: onMessages,
+          tooltip: 'Mesajlar',
         ),
-        if (onSearch != null)
-          IconButton(
-            onPressed: onSearch,
-            tooltip: 'Ara',
-            icon: const Icon(Icons.search, color: _ink),
-          ),
-        if (onMessages != null)
-          IconButton(
-            onPressed: onMessages,
-            tooltip: 'Mesajlar',
-            icon: const Icon(Icons.chat_bubble_outline, color: _ink),
-          ),
-        if (onNotifications != null)
-          IconButton(
-            onPressed: onNotifications,
-            tooltip: 'Bildirimler',
-            icon: const Icon(Icons.notifications_none, color: _ink),
-          ),
-        if (onSettings != null)
-          IconButton(
-            onPressed: onSettings,
-            tooltip: 'Ayarlar',
-            icon: const Icon(Icons.settings_outlined, color: _ink),
-          ),
-        ?trailing,
-      ],
-    ),
+      if (onNotifications != null)
+        LabIconBox(
+          icon: Icons.notifications_none,
+          onTap: onNotifications,
+          tooltip: 'Bildirimler',
+        ),
+      if (onSettings != null)
+        LabIconBox(
+          icon: Icons.settings_outlined,
+          onTap: onSettings,
+          tooltip: 'Ayarlar',
+        ),
+      if (trailing != null) trailing!,
+    ],
   );
 }
 
@@ -248,17 +262,26 @@ class _FeedPageState extends State<FeedPage> {
   final Set<String> _liked = {};
   final Map<String, int> _likeCounts = {};
 
+  bool _isLiked(_Json post, int index) =>
+      _likeCounts.containsKey(_string(post['_id']))
+      ? _liked.contains(_postId(post, index))
+      : post['isLiked'] == true;
+
   @override
   void initState() {
     super.initState();
-    _future = KariyerApi.records('/api/posts');
+    _future = _visibleRecords('/api/posts');
   }
 
-  void reload() => setState(() { _future = KariyerApi.records('/api/posts'); });
+  void reload() => setState(() {
+    _future = _visibleRecords('/api/posts');
+  });
 
   Future<void> _refresh() async {
-    final request = KariyerApi.records('/api/posts');
-    setState(() { _future = request; });
+    final request = _visibleRecords('/api/posts');
+    setState(() {
+      _future = request;
+    });
     try {
       await request;
     } catch (_) {
@@ -313,10 +336,11 @@ class _FeedPageState extends State<FeedPage> {
   Widget build(BuildContext context) => Column(
     children: [
       _PageHeader(
-        title: 'BuildLab',
-        onSearch: () => Navigator.push(
-          context,
-          MaterialPageRoute<void>(builder: (_) => const ExplorePage()),
+        title: 'Ana Sayfa',
+        trailing: LabIconBox(
+          icon: Icons.add,
+          onTap: widget.onCompose,
+          tooltip: 'Gönderi oluştur',
         ),
         onNotifications: () => Navigator.push(
           context,
@@ -327,7 +351,9 @@ class _FeedPageState extends State<FeedPage> {
         hint: 'Proje ve geliştirici ara...',
         onTap: () => Navigator.push(
           context,
-          MaterialPageRoute<void>(builder: (_) => const ExplorePage()),
+          MaterialPageRoute<void>(
+            builder: (_) => const ExplorePage(showBack: true),
+          ),
         ),
       ),
       Expanded(
@@ -397,7 +423,7 @@ class _FeedPageState extends State<FeedPage> {
                   for (var i = 0; i < items.length; i++)
                     _PostCard(
                       post: items[i],
-                      liked: _liked.contains(_postId(items[i], i)),
+                      liked: _isLiked(items[i], i),
                       likeCount: _likeCounts[_string(items[i]['_id'], '')],
                       onLike: () => _toggleLike(items[i], i),
                       onOpen: () {
@@ -406,9 +432,7 @@ class _FeedPageState extends State<FeedPage> {
                           MaterialPageRoute<void>(
                             builder: (_) => PostDetailPage(
                               post: items[i],
-                              initialLiked: _liked.contains(
-                                _postId(items[i], i),
-                              ),
+                              initialLiked: _isLiked(items[i], i),
                               initialLikeCount:
                                   _likeCounts[_string(items[i]['_id'], '')],
                             ),
@@ -551,7 +575,7 @@ class _PostCard extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    onPressed: () => _showOptions(context),
+                    onPressed: () => _showPostActions(context, post),
                     icon: const Icon(Icons.more_horiz, color: _muted),
                   ),
                 ],
@@ -612,9 +636,10 @@ class _PostCard extends StatelessWidget {
                   ),
                   const Spacer(),
                   IconButton(
-                    onPressed: () => _showShare(context),
+                    tooltip: 'Metni kopyala',
+                    onPressed: () => _copyPost(context, post),
                     icon: const Icon(
-                      Icons.ios_share_outlined,
+                      Icons.copy_outlined,
                       color: _muted,
                       size: 19,
                     ),
@@ -677,32 +702,9 @@ class _PostAttachments extends StatelessWidget {
   }
 }
 
-void _showOptions(BuildContext context) => showModalBottomSheet<void>(
-  context: context,
-  builder: (_) => SafeArea(
-    child: Wrap(
-      children: [
-        ListTile(
-          leading: const Icon(Icons.bookmark_border),
-          title: const Text('Kaydet'),
-          onTap: () => Navigator.pop(context),
-        ),
-        ListTile(
-          leading: const Icon(Icons.flag_outlined),
-          title: const Text('Bildir'),
-          onTap: () => Navigator.pop(context),
-        ),
-      ],
-    ),
-  ),
-);
-void _showShare(BuildContext context) => ScaffoldMessenger.of(context)
-    .showSnackBar(
-      const SnackBar(content: Text('Paylaşım bağlantısı kopyalandı.')),
-    );
-
 class ExplorePage extends StatefulWidget {
-  const ExplorePage({super.key, this.onOpenCareer});
+  const ExplorePage({super.key, this.onOpenCareer, this.showBack = false});
+  final bool showBack;
   final VoidCallback? onOpenCareer;
   @override
   State<ExplorePage> createState() => _ExplorePageState();
@@ -727,8 +729,8 @@ class _ExplorePageState extends State<ExplorePage> {
     _future = _load();
   }
 
-  Future<List<_Json>> _load() => KariyerApi.records(
-    '/api/feed/explore?topic=${Uri.encodeQueryComponent(_topic)}&search=${Uri.encodeQueryComponent(_search.text)}',
+  Future<List<_Json>> _load() => _visibleRecords(
+    '/api/feed/explore?search=${Uri.encodeQueryComponent(_search.text)}',
   );
   void _filter(String value) {
     setState(() {
@@ -747,169 +749,98 @@ class _ExplorePageState extends State<ExplorePage> {
   Widget build(BuildContext context) => Material(
     type: MaterialType.transparency,
     child: Column(
-    children: [
-      _PageHeader(title: 'Keşfet'),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-        child: TextField(
-          controller: _search,
-          onSubmitted: (_) => setState(() { _future = _load(); }),
-          decoration: InputDecoration(
-            hintText: 'Teknoloji, alan veya kullanıcı ara...',
-            prefixIcon: const Icon(Icons.search),
-            suffixIcon: IconButton(
-              onPressed: () => setState(() { _future = _load(); }),
-              icon: const Icon(Icons.arrow_forward),
-            ),
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(10),
-              borderSide: const BorderSide(color: _line),
+      children: [
+        LabHeader(
+          title: 'Keşfet',
+          onBack: widget.showBack ? () => Navigator.maybePop(context) : null,
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: TextField(
+            controller: _search,
+            onSubmitted: (_) => setState(() {
+              _future = _load();
+            }),
+            decoration: InputDecoration(
+              hintText: 'Proje, geliştirici veya konu ara...',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: IconButton(
+                onPressed: () => setState(() {
+                  _future = _load();
+                }),
+                icon: const Icon(Icons.arrow_forward),
+              ),
             ),
           ),
         ),
-      ),
-      SizedBox(
-        height: 44,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          children: [
-            for (final topic in topics)
-              Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ChoiceChip(
-                  label: Text(topic),
-                  selected:
-                      (_topic.isEmpty && topic == 'Tümü') || _topic == topic,
-                  onSelected: (_) => _filter(topic),
-                ),
-              ),
-          ],
-        ),
-      ),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-        child: Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'İlgi alanları',
-                style: TextStyle(
-                  fontWeight: FontWeight.w700,
-                  fontSize: 17,
-                  color: _ink,
-                ),
-              ),
-            ),
-            TextButton.icon(
-              onPressed: widget.onOpenCareer,
-              icon: const Icon(Icons.work_outline, size: 17),
-              label: const Text('Kariyerler'),
-            ),
-          ],
-        ),
-      ),
-      Expanded(
-        child: FutureBuilder<List<_Json>>(
-          future: _future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final items = snapshot.data ?? const <_Json>[];
-            if (items.isEmpty) {
-              return ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  if (snapshot.hasError)
-                    Text(
-                      'İçerikler sunucudan yüklenemedi. ${snapshot.error}',
-                      style: const TextStyle(color: _muted),
-                    ),
-                  for (final t in topics.skip(1))
-                    Card(
-                      child: ListTile(
-                        leading: const Icon(Icons.tag, color: _blue),
-                        title: Text(t),
-                        subtitle: const Text('Konuyu akışta ara'),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => _filter(t),
-                      ),
-                    ),
-                ],
-              );
-            }
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(12, 5, 12, 20),
-              children: [
-                for (var i = 0; i < items.length; i++)
-                  _ExploreItem(item: items[i]),
-              ],
-            );
-          },
-        ),
-      ),
-    ],
-    ),
-  );
-}
-
-class _ExploreItem extends StatelessWidget {
-  const _ExploreItem({required this.item});
-  final _Json item;
-  @override
-  Widget build(BuildContext context) {
-    final data = _asMap(item['item']).isEmpty ? item : _asMap(item['item']);
-    final isPost = item['type'] == 'post' || data.containsKey('content');
-    final author = _asMap(data['author']);
-    final title = _string(data['title'] ?? data['content'], 'BuildLab içeriği');
-    return Card(
-      color: Colors.white,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: _line),
-      ),
-      child: ListTile(
-        leading: Icon(
-          isPost ? Icons.article_outlined : Icons.folder_open,
-          color: _blue,
-        ),
-        title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          isPost
-              ? _string(_asMap(data['author'])['fullName'], 'Gönderi')
-              : _string(data['description'], 'Proje'),
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: isPost && _string(author['_id']).isNotEmpty
-            ? IconButton(
-                tooltip: 'Profili görüntüle',
-                icon: const Icon(Icons.account_circle_outlined, color: _blue),
-                onPressed: () => Navigator.push<void>(
-                  context,
-                  MaterialPageRoute<void>(
-                    builder: (_) =>
-                        PublicProfilePage(userId: _string(author['_id'])),
+        SizedBox(
+          height: 38,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              for (final topic in const [
+                'Tümü',
+                'Projeler',
+                'İpuçları',
+                'Açık Kaynak',
+              ])
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(topic),
+                    selected:
+                        (_topic.isEmpty && topic == 'Tümü') || _topic == topic,
+                    onSelected: (_) => _filter(topic),
                   ),
                 ),
-              )
-            : null,
-        onTap: () => showModalBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          builder: (_) => _DetailSheet(
-            title: title,
-            description: _string(data['description'] ?? data['content'], ''),
-            tags: data['tags'] ?? data['techStack'],
+            ],
           ),
         ),
-      ),
-    );
-  }
+        Expanded(
+          child: FutureBuilder<List<_Json>>(
+            future: _future,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done)
+                return const Center(child: CircularProgressIndicator());
+              if (snapshot.hasError)
+                return Center(
+                  child: TextButton.icon(
+                    onPressed: () => setState(() {
+                      _future = _load();
+                    }),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('İçerikler yüklenemedi. Yeniden dene.'),
+                  ),
+                );
+              final items = (snapshot.data ?? const <_Json>[]).where((entry) {
+                final data = _asMap(entry['item']);
+                final post = entry['type'] == 'post';
+                if (_topic == 'Projeler') return !post;
+                if (_topic == 'İpuçları') return post;
+                if (_topic == 'Açık Kaynak')
+                  return (data['tags'] as List? ?? const []).any(
+                        (v) => v.toString().toLowerCase().contains('açık'),
+                      ) ||
+                      (!post && _string(data['repoUrl']).isNotEmpty);
+                return true;
+              }).toList();
+              if (items.isEmpty)
+                return const Center(
+                  child: Text('Bu aramada içerik bulunamadı.'),
+                );
+              return ListView.separated(
+                padding: const EdgeInsets.fromLTRB(16, 7, 16, 20),
+                itemCount: items.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 9),
+                itemBuilder: (_, i) => _ExploreItem(item: items[i]),
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class PublicProfilePage extends StatefulWidget {
@@ -936,15 +867,25 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
       throw const KariyerApiException('Profili görmek için giriş yap.');
     final token = await user.getIdToken();
     if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
-    final profile = await KariyerApi.userProfile(idToken: token, userId: widget.userId);
+    final profile = await KariyerApi.userProfile(
+      idToken: token,
+      userId: widget.userId,
+    );
     if (profile['isSelf'] == true) return profile;
     // Match the username assigned by the server when the Firebase account is created.
-    final emailPart = (user.email ?? '').split('@').first.toLowerCase()
+    final emailPart = (user.email ?? '')
+        .split('@')
+        .first
+        .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9_]'), '');
-    final prefix = emailPart.length > 18 ? emailPart.substring(0, 18) : emailPart;
+    final prefix = emailPart.length > 18
+        ? emailPart.substring(0, 18)
+        : emailPart;
     final uid = user.uid;
     final suffix = uid.length > 6 ? uid.substring(uid.length - 6) : uid;
-    if (prefix.isNotEmpty && _string(profile['username']).toLowerCase() == '${prefix}_$suffix'.toLowerCase()) {
+    if (prefix.isNotEmpty &&
+        _string(profile['username']).toLowerCase() ==
+            '${prefix}_$suffix'.toLowerCase()) {
       return {...profile, 'isSelf': true};
     }
     try {
@@ -980,13 +921,20 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
           _profile = Future.value({
             ...profile,
             'followed': result['followed'],
-            if (result['followersCount'] is num) 'followersCount': result['followersCount'],
+            if (result['followersCount'] is num)
+              'followersCount': result['followersCount'],
           });
         });
         // Refresh the actual follower list as well as the count returned by the server.
         try {
-          final refreshed = await KariyerApi.userProfile(idToken: token, userId: widget.userId);
-          if (mounted) setState(() { _profile = Future.value(refreshed); });
+          final refreshed = await KariyerApi.userProfile(
+            idToken: token,
+            userId: widget.userId,
+          );
+          if (mounted)
+            setState(() {
+              _profile = Future.value(refreshed);
+            });
         } on KariyerApiException {
           // Keep the confirmed count if refreshing the list fails.
         }
@@ -999,12 +947,21 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
       try {
         final token = await user.getIdToken();
         if (token != null) {
-          final current = await KariyerApi.userProfile(idToken: token, userId: widget.userId);
+          final current = await KariyerApi.userProfile(
+            idToken: token,
+            userId: widget.userId,
+          );
           if (current['followed'] == desired) {
-            if (mounted) setState(() { _profile = Future.value(current); });
+            if (mounted)
+              setState(() {
+                _profile = Future.value(current);
+              });
             return;
           }
-          if (mounted) setState(() { _profile = Future.value(current); });
+          if (mounted)
+            setState(() {
+              _profile = Future.value(current);
+            });
         }
       } catch (_) {
         // Keep the original error when the saved state cannot be checked.
@@ -1016,8 +973,8 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
               error is KariyerApiException
                   ? error.message
                   : error is FirebaseException
-                      ? 'Oturum doğrulanamadı (${error.code}). Çıkış yapıp yeniden giriş yap.'
-                      : 'Takip işlemi tamamlanamadı (${error.runtimeType}).',
+                  ? 'Oturum doğrulanamadı (${error.code}). Çıkış yapıp yeniden giriş yap.'
+                  : 'Takip işlemi tamamlanamadı (${error.runtimeType}).',
             ),
           ),
         );
@@ -1097,144 +1054,104 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
     }
   }
 
+  void _openPost(_Json post) {
+    Navigator.of(context)
+        .push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => PostDetailPage(
+              post: post,
+              initialLiked:
+                  _likedPosts.contains(_string(post['_id'])) ||
+                  post['isLiked'] == true,
+              initialLikeCount: _likeCounts[_string(post['_id'])],
+            ),
+          ),
+        )
+        .whenComplete(() {
+          if (mounted)
+            setState(() {
+              _profile = _load();
+            });
+        });
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Profil')),
+    appBar: AppBar(
+      title: const Text('Profil'),
+      actions: [
+        PopupMenuButton<String>(
+          onSelected: (action) async {
+            final profile = await _profile;
+            if (!context.mounted || profile['isSelf'] == true) return;
+            if (action == 'report') {
+              await _showReport(context, userId: widget.userId);
+            } else if (await _confirmBlock(
+                  context,
+                  widget.userId,
+                  _string(profile['username']),
+                  true,
+                ) &&
+                context.mounted) {
+              Navigator.of(context).pop();
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'report', child: Text('Şikâyet et')),
+            PopupMenuItem(value: 'block', child: Text('Kullanıcıyı engelle')),
+          ],
+        ),
+      ],
+    ),
     body: FutureBuilder<_Json>(
       future: _profile,
       builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done)
+        if (snapshot.connectionState != ConnectionState.done &&
+            !snapshot.hasData)
           return const Center(child: CircularProgressIndicator());
         if (snapshot.hasError)
           return Center(
             child: TextButton.icon(
-              onPressed: () => setState(() { _profile = _load(); }),
+              onPressed: () => setState(() {
+                _profile = _load();
+              }),
               icon: const Icon(Icons.refresh),
               label: const Text('Profil yüklenemedi. Yeniden dene.'),
             ),
           );
         final profile = snapshot.data ?? const <String, dynamic>{};
-        final name = _string(profile['fullName'], 'Kullanıcı');
-        final posts =
-            (profile['posts'] as List?)
-                ?.whereType<Map<String, dynamic>>()
-                .toList() ??
-            const <_Json>[];
-        final followed = profile['followed'] == true;
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 24),
-          children: [
-            Center(
-              child: CircleAvatar(
-                radius: 46,
-                backgroundImage: _string(profile['avatarUrl']).isEmpty
-                    ? null
-                    : NetworkImage(_string(profile['avatarUrl'])),
-                child: _string(profile['avatarUrl']).isEmpty
-                    ? Text(
-                        name.characters.first.toUpperCase(),
-                        style: const TextStyle(fontSize: 30),
-                      )
-                    : null,
+        final posts = (profile['posts'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .map((p) {
+              final id = _string(p['_id']);
+              return <String, dynamic>{
+                ...p,
+                if (_likeCounts.containsKey(id))
+                  'isLiked': _likedPosts.contains(id),
+              };
+            })
+            .toList();
+        return _ProfileOverview(
+          profile: profile,
+          posts: posts,
+          isOwn: profile['isSelf'] == true,
+          busy: _busy,
+          onFollow: () => _follow(profile),
+          onMessage: () => _message(profile),
+          onEdit: () async {
+            await Navigator.of(context).push<_Json>(
+              MaterialPageRoute<_Json>(
+                builder: (_) => _EditProfilePage(profile: profile),
               ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              name,
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                fontSize: 21,
-                fontWeight: FontWeight.w700,
-                color: _ink,
-              ),
-            ),
-            Text(
-              '@${_string(profile['username'])}',
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: _muted),
-            ),
-            Text(
-              _string(profile['role']),
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: _muted),
-            ),
-            const SizedBox(height: 16),
-            if (profile['isSelf'] != true) Row(
-              children: [
-                Expanded(
-                  child: FilledButton(
-                    onPressed: _busy ? null : () => _follow(profile),
-                    child: Text(followed ? 'Takip ediliyor' : 'Takip et'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: () => _message(profile),
-                    icon: const Icon(Icons.chat_bubble_outline),
-                    label: const Text('Mesaj'),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _SocialStat(label: 'Takipçi', people: profile['followers'] as List? ?? const [], count: (profile['followersCount'] as num?)?.toInt()),
-                _SocialStat(label: 'Takip edilen', people: profile['following'] as List? ?? const []),
-                _ProfileStat(label: 'Gönderi', value: '${posts.length}'),
-              ],
-            ),
-            const SizedBox(height: 16),
-            if (_string(profile['bio']).isNotEmpty)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text(_string(profile['bio'])),
-                ),
-              ),
-            const SizedBox(height: 10),
-            const Text(
-              'Paylaşımlar',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-            ),
-            if (posts.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(24),
-                child: Center(
-                  child: Text(
-                    'Henüz gönderi paylaşmamış.',
-                    style: TextStyle(color: _muted),
-                  ),
-                ),
-              ),
-            for (final post in posts)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: _PostCard(
-                  post: post,
-                  liked:
-                      _likedPosts.contains(_string(post['_id'])) ||
-                      (post['isLiked'] == true &&
-                          !_likeCounts.containsKey(_string(post['_id']))),
-                  likeCount: _likeCounts[_string(post['_id'])],
-                  onLike: () => _togglePostLike(post),
-                  onOpen: () => Navigator.push<void>(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => PostDetailPage(
-                        post: post,
-                        initialLiked: post['isLiked'] == true,
-                        initialLikeCount:
-                            _likeCounts[_string(post['_id'])] ??
-                            (post['likes'] as List?)?.length,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
+            );
+            if (mounted)
+              setState(() {
+                _profile = _load();
+              });
+          },
+          onPeople: (f) => _openPeople(context, profile, f),
+          onPost: _openPost,
+          onLike: _togglePostLike,
         );
       },
     ),
@@ -1256,50 +1173,6 @@ class _ProfileStat extends StatelessWidget {
   );
 }
 
-class _SocialStat extends StatelessWidget {
-  const _SocialStat({required this.label, required this.people, this.count});
-  final String label;
-  final List people;
-  final int? count;
-
-  @override
-  Widget build(BuildContext context) => TextButton(
-    onPressed: () => showModalBottomSheet<void>(
-      context: context,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          children: [
-            Padding(padding: const EdgeInsets.all(16), child: Text(label, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700))),
-            Expanded(
-              child: people.isEmpty
-                  ? const Center(child: Text('Henüz kimse yok.'))
-                  : ListView(
-                      children: [
-                        for (final entry in people)
-                          if (entry is Map)
-                            ListTile(
-                              leading: CircleAvatar(child: Text(_string(entry['fullName'], '?').characters.first)),
-                              title: Text(_string(entry['fullName'], 'Kullanıcı')),
-                              subtitle: Text('@${_string(entry['username'])}'),
-                              onTap: () {
-                                final id = _string(entry['_id']);
-                                if (id.isEmpty) return;
-                                final navigator = Navigator.of(sheetContext);
-                                navigator.pop();
-                                navigator.push(MaterialPageRoute<void>(builder: (_) => PublicProfilePage(userId: id)));
-                              },
-                            ),
-                      ],
-                    ),
-            ),
-          ],
-        ),
-      ),
-    ),
-    child: _ProfileStat(label: label, value: '${count ?? people.length}'),
-  );
-}
-
 class ProjectsPage extends StatefulWidget {
   const ProjectsPage({super.key});
   @override
@@ -1309,10 +1182,11 @@ class ProjectsPage extends StatefulWidget {
 class _ProjectsPageState extends State<ProjectsPage> {
   late Future<List<_Json>> _future;
   bool _savingProject = false;
+  String _projectSearch = "";
   @override
   void initState() {
     super.initState();
-    _future = KariyerApi.records('/api/projects');
+    _future = _visibleRecords('/api/projects');
   }
 
   Future<void> _newProject({String initialRepoUrl = ''}) async {
@@ -1343,7 +1217,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
         liveUrl: result['liveUrl'] as String,
       );
       if (!mounted) return;
-      setState(() { _future = KariyerApi.records('/api/projects'); });
+      setState(() {
+        _future = _visibleRecords('/api/projects');
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Proje sunucuya kaydedildi.')),
       );
@@ -1362,23 +1238,23 @@ class _ProjectsPageState extends State<ProjectsPage> {
   @override
   Widget build(BuildContext context) => Column(
     children: [
-      SizedBox(height: MediaQuery.sizeOf(context).height * .16),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(18, 0, 18, 0),
-        child: OutlinedButton.icon(
+      _PageHeader(
+        title: 'Projeler',
+        trailing: FilledButton.icon(
           onPressed: _savingProject ? null : () => _newProject(),
-          icon: const Icon(Icons.add),
-          label: const Text('Yeni proje ekle...'),
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size.fromHeight(30),
-            foregroundColor: const Color(0xFF909090),
-            backgroundColor: Colors.white,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            alignment: Alignment.centerLeft,
-            side: const BorderSide(color: Color(0xFFE2E8F0)),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
-            ),
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('Yeni proje ekle'),
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+        child: TextField(
+          onChanged: (value) => setState(() {
+            _projectSearch = value;
+          }),
+          decoration: const InputDecoration(
+            hintText: 'Proje ara...',
+            prefixIcon: Icon(Icons.search),
           ),
         ),
       ),
@@ -1386,111 +1262,74 @@ class _ProjectsPageState extends State<ProjectsPage> {
         child: FutureBuilder<List<_Json>>(
           future: _future,
           builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
+            if (snapshot.connectionState != ConnectionState.done &&
+                !snapshot.hasData)
               return const Center(child: CircularProgressIndicator());
-            }
-            final data = snapshot.data ?? const <_Json>[];
-            final projects = data.isEmpty ? _sampleProjects : data;
+            final projects = (snapshot.data ?? const <_Json>[])
+                .where(
+                  (p) =>
+                      _string(p['title'])
+                          .toLowerCase()
+                          .contains(_projectSearch.toLowerCase()),
+                )
+                .toList();
             return ListView(
-              padding: const EdgeInsets.fromLTRB(14, 32, 14, 24),
+              padding: const EdgeInsets.fromLTRB(16, 3, 16, 20),
               children: [
                 if (snapshot.hasError)
-                  Card(
-                    color: const Color(0xFFFFF7ED),
-                    child: Padding(
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Sunucudaki projeler yüklenemedi. Örnek projeler gösteriliyor.',
-                            style: TextStyle(color: _ink),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            snapshot.error.toString(),
-                            style: const TextStyle(color: _muted, fontSize: 12),
-                          ),
-                          Align(
-                            alignment: Alignment.centerRight,
-                            child: TextButton.icon(
-                              onPressed: () => setState(
-                                () => _future = KariyerApi.records(
-                                  '/api/projects',
-                                ),
-                              ),
-                              icon: const Icon(Icons.refresh),
-                              label: const Text('Yeniden dene'),
-                            ),
-                          ),
-                        ],
+                  TextButton.icon(
+                    onPressed: () => setState(() {
+                      _future = _visibleRecords('/api/projects');
+                    }),
+                    icon: const Icon(Icons.refresh),
+                    label: const Text('Projeler yüklenemedi. Yeniden dene.'),
+                  ),
+                if (!snapshot.hasError && projects.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(18),
+                    child: Text('Henüz proje yok.'),
+                  ),
+                for (final project in projects)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: _ProjectCard(project: project),
+                  ),
+                InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () async {
+                    final url = await Navigator.of(context).push<String>(
+                      MaterialPageRoute<String>(
+                        builder: (_) => const GithubConnectPage(),
                       ),
-                    ),
-                  )
-                else if (data.isEmpty)
-                  const Text(
-                    'Örnek projeler gösteriliyor.',
-                    style: TextStyle(color: _muted, fontSize: 12),
-                  ),
-                for (final p in projects) _ProjectCard(project: p),
-                const SizedBox(height: 4),
-                Card(
-                  color: Colors.white,
-                  elevation: 0,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(6),
-                    side: const BorderSide(color: _line),
-                  ),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(6),
-                    onTap: () async {
-                      final repoUrl = await Navigator.push<String>(
-                        context,
-                        MaterialPageRoute<String>(
-                          builder: (_) => const GithubConnectPage(),
-                        ),
-                      );
-                      if (!mounted || repoUrl == null) return;
-                      await _newProject(initialRepoUrl: repoUrl);
-                    },
-                    child: const SizedBox(
-                      height: 80,
-                      child: Row(
-                        children: [
-                          SizedBox(width: 12),
-                          CircleAvatar(
-                            radius: 17,
-                            backgroundColor: Color(0xFF414141),
-                            child: Icon(
-                              Icons.code,
-                              color: Colors.white,
-                              size: 21,
-                            ),
-                          ),
-                          SizedBox(width: 12),
-                          Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                    );
+                    if (mounted && url != null)
+                      await _newProject(initialRepoUrl: url);
+                  },
+                  child: LabPanel(
+                    child: Row(
+                      children: [
+                        const LabIconBox(icon: Icons.code),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
                                 'GitHub projesi bağla',
                                 style: TextStyle(
                                   fontWeight: FontWeight.w700,
-                                  color: _ink,
+                                  color: labBlue,
                                 ),
                               ),
-                              SizedBox(height: 4),
                               Text(
-                                'bağlantı adımı',
-                                style: TextStyle(color: _muted, fontSize: 12),
+                                'Bağlantı adımı',
+                                style: TextStyle(color: labMuted, fontSize: 12),
                               ),
                             ],
                           ),
-                          Spacer(),
-                          Icon(Icons.chevron_right, color: _muted),
-                          SizedBox(width: 8),
-                        ],
-                      ),
+                        ),
+                        const Icon(Icons.chevron_right, color: labBlue),
+                      ],
                     ),
                   ),
                 ),
@@ -1501,130 +1340,6 @@ class _ProjectsPageState extends State<ProjectsPage> {
       ),
     ],
   );
-}
-
-class _ProjectCard extends StatelessWidget {
-  const _ProjectCard({required this.project});
-  final _Json project;
-  @override
-  Widget build(BuildContext context) {
-    final owner = _asMap(project['owner']);
-    final stack =
-        (project['techStack'] as List?)
-            ?.map((item) => item.toString())
-            .toList() ??
-        const ['Flutter', 'Firebase'];
-    return Card(
-      color: Colors.white,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: _line),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () => showModalBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          builder: (_) => _DetailSheet(
-            title: _string(project['title'], 'Proje'),
-            description: _string(project['description']),
-            tags: stack,
-            repoUrl: _string(project['repoUrl']),
-            liveUrl: _string(project['liveUrl']),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const CircleAvatar(
-                    backgroundColor: Color(0xFFE5ECF8),
-                    child: Icon(Icons.folder_open, color: _blue),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _string(
-                            project['title'],
-                            'StudyBuddy · Öğrenci çalışma uygulaması',
-                          ),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: _ink,
-                          ),
-                        ),
-                        Text(
-                          _string(owner['fullName'], 'Nazlı Yılmaz'),
-                          style: const TextStyle(color: _muted, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Icon(Icons.more_horiz, color: _muted),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                _string(
-                  project['description'],
-                  'Flutter ve Firebase ile geliştirilen ortak çalışma uygulaması.',
-                ),
-                style: const TextStyle(color: _muted),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final skill in stack.take(4))
-                    Chip(
-                      label: Text(skill),
-                      visualDensity: VisualDensity.compact,
-                    ),
-                ],
-              ),
-              const Divider(),
-              Row(
-                children: [
-                  IconButton(
-                    onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Beğeni bu oturum için güncellendi.'),
-                      ),
-                    ),
-                    icon: const Icon(Icons.favorite_border),
-                  ),
-                  const Text('12', style: TextStyle(color: _muted)),
-                  const SizedBox(width: 12),
-                  IconButton(
-                    onPressed: () => _showComments(context, const []),
-                    icon: const Icon(Icons.mode_comment_outlined),
-                  ),
-                  const Text('3', style: TextStyle(color: _muted)),
-                  const Spacer(),
-                  TextButton(
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute<void>(
-                        builder: (_) => const GithubConnectPage(),
-                      ),
-                    ),
-                    child: const Text('GitHub'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 class _ProjectForm extends StatefulWidget {
@@ -1753,7 +1468,6 @@ class ProfilePage extends StatefulWidget {
 class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   User? _user;
   Future<_Json>? _social;
-  String _bio = '';
   late Future<List<_Json>> _myPosts;
   final List<_Json> _recentLocalPosts = [];
   StreamSubscription<User?>? _authSubscription;
@@ -1785,9 +1499,13 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     _socialRefreshTimer?.cancel();
     if (!widget.active) return;
     _socialRefreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
-      if (mounted && Firebase.apps.isNotEmpty && FirebaseAuth.instance.currentUser != null &&
+      if (mounted &&
+          Firebase.apps.isNotEmpty &&
+          FirebaseAuth.instance.currentUser != null &&
           WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-        setState(() { _social = _loadSocial(); });
+        setState(() {
+          _social = _loadSocial();
+        });
       }
     });
   }
@@ -1801,7 +1519,11 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
   Future<_Json> _loadSocial() async {
     final token = await FirebaseAuth.instance.currentUser?.getIdToken();
     if (token == null) return const {};
-    return KariyerApi.mySocial(idToken: token);
+    final social = await KariyerApi.mySocial(idToken: token);
+    final id = _string(social['_id']);
+    if (id.isEmpty) return social;
+    final profile = await KariyerApi.userProfile(idToken: token, userId: id);
+    return {...social, ...profile};
   }
 
   Future<List<_Json>> _loadMyPosts() async {
@@ -1827,7 +1549,7 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     final normalizedEmail = emailPart.replaceAll(RegExp(r'[^a-z0-9_]'), '');
     final displayName = (user.displayName ?? '').trim().toLowerCase();
     try {
-      final feedPosts = await KariyerApi.records(
+      final feedPosts = await _visibleRecords(
         '/api/posts',
         timeout: const Duration(seconds: 60),
       );
@@ -1866,7 +1588,10 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
       _recentLocalPosts.removeWhere((item) => _string(item['_id']) == id);
     }
     _recentLocalPosts.insert(0, post);
-    if (mounted) setState(() { _myPosts = Future.value(_mergePosts(const [])); });
+    if (mounted)
+      setState(() {
+        _myPosts = Future.value(_mergePosts(const []));
+      });
   }
 
   void reloadPosts() => setState(() {
@@ -1876,8 +1601,12 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted && Firebase.apps.isNotEmpty) {
-      setState(() { _social = _loadSocial(); });
+    if (state == AppLifecycleState.resumed &&
+        mounted &&
+        Firebase.apps.isNotEmpty) {
+      setState(() {
+        _social = _loadSocial();
+      });
     }
   }
 
@@ -1889,248 +1618,78 @@ class _ProfilePageState extends State<ProfilePage> with WidgetsBindingObserver {
     super.dispose();
   }
 
+  Future<void> _edit(_Json profile) async {
+    await Navigator.of(context).push<_Json>(
+      MaterialPageRoute<_Json>(
+        builder: (_) => _EditProfilePage(profile: profile),
+      ),
+    );
+    if (mounted) reloadPosts();
+  }
+
+  void _openPost(_Json post) {
+    Navigator.of(context)
+        .push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => PostDetailPage(
+              post: post,
+              initialLiked: post['isLiked'] == true,
+              initialLikeCount: (post['likes'] as List?)?.length,
+            ),
+          ),
+        )
+        .whenComplete(() {
+          if (mounted) reloadPosts();
+        });
+  }
+
   @override
-  Widget build(BuildContext context) {
-    final user = _user;
-    final name = user?.displayName ?? user?.email?.split('@').first ?? 'Hesap';
-    final accountLine = user?.email ?? 'Google veya GitHub hesabın';
-    final avatarUrl = user?.photoURL;
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 20),
-      children: [
-        _PageHeader(title: 'Profil', onSettings: widget.onSettings),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 26, 22, 12),
-          child: Row(
-            children: [
-              CircleAvatar(
-                radius: 46,
-                backgroundColor: Color(0xFFE5ECF8),
-                backgroundImage: avatarUrl == null
-                    ? null
-                    : NetworkImage(avatarUrl),
-                child: avatarUrl == null
-                    ? Text(
-                        name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(),
-                        style: const TextStyle(
-                          color: _blue,
-                          fontSize: 32,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      )
-                    : null,
-              ),
-              const SizedBox(width: 17),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      name,
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: _ink,
+  Widget build(BuildContext context) => Column(
+    children: [
+      _PageHeader(title: 'Profil', onSettings: widget.onSettings),
+      Expanded(
+        child: FutureBuilder<_Json>(
+          future: _social,
+          builder: (context, socialSnapshot) {
+            final social = socialSnapshot.data ?? const <String, dynamic>{};
+            return FutureBuilder<List<_Json>>(
+              future: _myPosts,
+              builder: (context, snapshot) {
+                final user = _user;
+                final profile = <String, dynamic>{
+                  'fullName':
+                      user?.displayName ??
+                      user?.email?.split('@').first ??
+                      'Hesap',
+                  'avatarUrl': user?.photoURL ?? '',
+                  ...social,
+                };
+                if (snapshot.connectionState != ConnectionState.done &&
+                    !snapshot.hasData)
+                  return const Center(child: CircularProgressIndicator());
+                if (snapshot.hasError)
+                  return Center(
+                    child: TextButton.icon(
+                      onPressed: reloadPosts,
+                      icon: const Icon(Icons.refresh),
+                      label: const Text(
+                        'Gönderiler yüklenemedi. Yeniden dene.',
                       ),
                     ),
-                    SizedBox(height: 4),
-                    Text(accountLine, style: TextStyle(color: _muted)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 22),
-          child: OutlinedButton(
-            onPressed: () async {
-              final value = await showDialog<String>(
-                context: context,
-                builder: (_) => _EditProfileDialog(initial: _bio),
-              );
-              if (!mounted || value == null) return;
-              setState(() => _bio = value);
-            },
-            child: const Text('Profili düzenle'),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 5, 22, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Hakkımda',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  color: _ink,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _bio.isEmpty ? 'Henüz bir açıklama eklenmemiş.' : _bio,
-                style: const TextStyle(color: _muted, height: 1.45),
-              ),
-              const SizedBox(height: 12),
-              const Text(
-                'Henüz beceri eklenmemiş.',
-                style: TextStyle(color: _muted),
-              ),
-            ],
-          ),
-        ),
-        FutureBuilder<_Json>(
-          future: _social,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) return TextButton(onPressed: () => setState(() { _social = _loadSocial(); }), child: const Text('Takip bilgilerini yeniden yükle'));
-            final social = snapshot.data ?? const <String, dynamic>{};
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-              children: [
-                _SocialStat(label: 'Takipçi', people: social['followers'] as List? ?? const []),
-                _SocialStat(label: 'Takip edilen', people: social['following'] as List? ?? const []),
-              ],
+                  );
+                return _ProfileOverview(
+                  profile: profile,
+                  posts: snapshot.data ?? const [],
+                  isOwn: true,
+                  onEdit: () => _edit(profile),
+                  onPeople: (f) => _openPeople(context, profile, f),
+                  onPost: _openPost,
+                  onLike: _openPost,
+                );
+              },
             );
           },
         ),
-        const Divider(),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(22, 8, 22, 8),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'Gönderiler',
-                  style: TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.w700,
-                    color: _ink,
-                  ),
-                ),
-              ),
-              TextButton.icon(
-                onPressed: () => setState(() { _myPosts = _loadMyPosts(); }),
-                icon: const Icon(Icons.refresh, size: 18),
-                label: const Text('Yenile'),
-              ),
-            ],
-          ),
-        ),
-        FutureBuilder<List<_Json>>(
-          future: _myPosts,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Padding(
-                padding: EdgeInsets.all(30),
-                child: Center(child: CircularProgressIndicator()),
-              );
-            }
-            if (snapshot.hasError) {
-              return Padding(
-                padding: const EdgeInsets.all(22),
-                child: Center(
-                  child: TextButton.icon(
-                    onPressed: () => setState(() { _myPosts = _loadMyPosts(); }),
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Gönderiler yüklenemedi. Yeniden dene.'),
-                  ),
-                ),
-              );
-            }
-            final posts = snapshot.data ?? const <_Json>[];
-            if (posts.isEmpty) {
-              return const Padding(
-                padding: EdgeInsets.fromLTRB(22, 28, 22, 40),
-                child: Center(
-                  child: Text(
-                    'Henüz gönderi paylaşmadın.',
-                    style: TextStyle(color: _muted),
-                  ),
-                ),
-              );
-            }
-            return Column(
-              children: [
-                for (final post in posts)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: _PostCard(
-                      post: post,
-                      liked: post['isLiked'] == true,
-                      onLike: () =>
-                          Navigator.push<void>(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => PostDetailPage(
-                                post: post,
-                                initialLiked: post['isLiked'] == true,
-                                initialLikeCount:
-                                    (post['likes'] as List?)?.length,
-                              ),
-                            ),
-                          ).then((_) {
-                            if (mounted)
-                              setState(() { _myPosts = _loadMyPosts(); });
-                          }),
-                      onOpen: () =>
-                          Navigator.push<void>(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) => PostDetailPage(
-                                post: post,
-                                initialLiked: post['isLiked'] == true,
-                                initialLikeCount:
-                                    (post['likes'] as List?)?.length,
-                              ),
-                            ),
-                          ).then((_) {
-                            if (mounted)
-                              setState(() { _myPosts = _loadMyPosts(); });
-                          }),
-                    ),
-                  ),
-              ],
-            );
-          },
-        ),
-      ],
-    );
-  }
-}
-
-class _EditProfileDialog extends StatefulWidget {
-  const _EditProfileDialog({required this.initial});
-  final String initial;
-  @override
-  State<_EditProfileDialog> createState() => _EditProfileDialogState();
-}
-
-class _EditProfileDialogState extends State<_EditProfileDialog> {
-  late final _controller = TextEditingController(text: widget.initial);
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: const Text('Profili düzenle'),
-    content: TextField(
-      controller: _controller,
-      maxLines: 5,
-      decoration: const InputDecoration(labelText: 'Hakkımda'),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('İptal'),
-      ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, _controller.text),
-        child: const Text('Kaydet'),
       ),
     ],
   );
@@ -2270,80 +1829,144 @@ class _PostDetailPageState extends State<PostDetailPage> {
   @override
   Widget build(BuildContext context) {
     final author = _asMap(widget.post['author']);
-    final imageUrl = _string(widget.post['imageUrl'], '');
+    final name = _string(author['fullName'], 'Kullanıcı');
+    final authorId = _string(author['_id']);
+    final imageUrl = _string(widget.post['imageUrl']);
     return Scaffold(
-      appBar: AppBar(title: const Text('Gönderi')),
+      appBar: AppBar(title: const Text('Gönderi ayrıntısı')),
       body: Column(
         children: [
           Expanded(
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                Row(
-                  children: [
-                    const CircleAvatar(child: Icon(Icons.person)),
-                    const SizedBox(width: 10),
-                    Text(
-                      _string(author['fullName'], 'Nazlı Yılmaz'),
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Text(
-                  _string(widget.post['content'], ''),
-                  style: const TextStyle(fontSize: 16, height: 1.5),
-                ),
-                if (imageUrl.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: Image.network(
-                      imageUrl,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) => const SizedBox(
-                        height: 90,
-                        child: Center(child: Text('Fotoğraf yüklenemedi.')),
+                LabPanel(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      InkWell(
+                        onTap: authorId.isEmpty
+                            ? null
+                            : () => Navigator.push<void>(
+                                context,
+                                MaterialPageRoute<void>(
+                                  builder: (_) =>
+                                      PublicProfilePage(userId: authorId),
+                                ),
+                              ),
+                        child: Row(
+                          children: [
+                            LabAvatar(
+                              name: name,
+                              url: _string(author['avatarUrl']),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    name,
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    _string(author['role']),
+                                    style: const TextStyle(
+                                      color: labMuted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (authorId.isNotEmpty)
+                              const Icon(Icons.chevron_right, color: labMuted),
+                          ],
+                        ),
                       ),
-                    ),
+                      const SizedBox(height: 14),
+                      Text(
+                        _string(widget.post['content']),
+                        style: const TextStyle(fontSize: 16, height: 1.5),
+                      ),
+                      if (imageUrl.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(12),
+                          child: Image.network(
+                            imageUrl,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) =>
+                                const Text('Fotoğraf yüklenemedi.'),
+                          ),
+                        ),
+                      ],
+                      _PostAttachments(attachments: widget.post['attachments']),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          for (final tag
+                              in (widget.post['tags'] as List?) ?? const [])
+                            Text(
+                              '#' + tag.toString(),
+                              style: const TextStyle(color: labMuted),
+                            ),
+                        ],
+                      ),
+                      const Divider(),
+                      Row(
+                        children: [
+                          IconButton(
+                            onPressed: _toggleLike,
+                            icon: Icon(
+                              _liked ? Icons.favorite : Icons.favorite_border,
+                              color: _liked ? Colors.pink : labMuted,
+                            ),
+                          ),
+                          Text(_likeCount.toString() + ' beğeni'),
+                          const SizedBox(width: 16),
+                          const Icon(
+                            Icons.mode_comment_outlined,
+                            color: labMuted,
+                            size: 19,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(_comments.length.toString() + ' yorum'),
+                        ],
+                      ),
+                    ],
                   ),
-                ],
-                _PostAttachments(attachments: widget.post['attachments']),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 6,
-                  children: [
-                    for (final tag
-                        in (widget.post['tags'] as List?) ?? const [])
-                      Chip(label: Text('#$tag')),
-                  ],
                 ),
-                Row(
-                  children: [
-                    IconButton(
-                      onPressed: _toggleLike,
-                      icon: Icon(
-                        _liked ? Icons.favorite : Icons.favorite_border,
-                        color: _liked ? Colors.pink : _muted,
+                const SizedBox(height: 18),
+                Text(
+                  'Yorumlar',
+                  style: Theme.of(context).textTheme.titleLarge
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                if (_comments.isEmpty)
+                  const LabPanel(child: Text('Henüz yorum yok.')),
+                for (final c in _comments)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: LabPanel(
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: LabAvatar(
+                          name: _string(
+                            _asMap(c['user'])['fullName'],
+                            'Kullanıcı',
+                          ),
+                          radius: 18,
+                        ),
+                        title: Text(
+                          _string(_asMap(c['user'])['fullName'], 'Kullanıcı'),
+                        ),
+                        subtitle: Text(_string(c['text'])),
                       ),
                     ),
-                    Text('$_likeCount beğeni'),
-                    const SizedBox(width: 18),
-                    const Icon(Icons.mode_comment_outlined, color: _muted),
-                    const SizedBox(width: 6),
-                    Text('${_comments.length} yorum'),
-                  ],
-                ),
-                const Divider(),
-                for (final c in _comments)
-                  ListTile(
-                    leading: const CircleAvatar(
-                      child: Icon(Icons.person, size: 17),
-                    ),
-                    title: Text(
-                      _string(_asMap(c['user'])['fullName'], 'Kullanıcı'),
-                    ),
-                    subtitle: Text(_string(c['text'], '')),
                   ),
               ],
             ),
@@ -2351,7 +1974,7 @@ class _PostDetailPageState extends State<PostDetailPage> {
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+              padding: const EdgeInsets.fromLTRB(16, 6, 12, 8),
               child: Row(
                 children: [
                   Expanded(
@@ -2359,7 +1982,6 @@ class _PostDetailPageState extends State<PostDetailPage> {
                       controller: _comment,
                       decoration: const InputDecoration(
                         hintText: 'Yorum yaz...',
-                        border: OutlineInputBorder(),
                       ),
                     ),
                   ),
@@ -2371,7 +1993,7 @@ class _PostDetailPageState extends State<PostDetailPage> {
                             height: 18,
                             child: CircularProgressIndicator(strokeWidth: 2),
                           )
-                        : const Icon(Icons.send, color: _blue),
+                        : const Icon(Icons.send, color: labBlue),
                   ),
                 ],
               ),
@@ -2515,7 +2137,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
   @override
   Widget build(BuildContext context) {
     final user = FirebaseAuth.instance.currentUser;
-    final displayName =
+    final name =
         user?.displayName ??
         user?.email?.split('@').first ??
         'BuildLab kullanıcısı';
@@ -2523,82 +2145,68 @@ class _CreatePostPageState extends State<CreatePostPage> {
         _controller.text.trim().isNotEmpty ||
         _imageBytes != null ||
         _attachments.isNotEmpty;
-
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Gönderi oluştur'),
+        title: const Text('Gönderi Oluşturma'),
         actions: [
-          TextButton(
-            onPressed: _busy || !canPost ? null : _submitPost,
-            child: _busy
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Text('Gönder'),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: FilledButton.icon(
+              onPressed: _busy || !canPost ? null : _submitPost,
+              icon: const Icon(Icons.send_outlined, size: 17),
+              label: Text(_busy ? 'Gönderiliyor' : 'Gönder'),
+            ),
           ),
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  backgroundImage: user?.photoURL == null
-                      ? null
-                      : NetworkImage(user!.photoURL!),
-                  child: user?.photoURL == null
-                      ? Text(displayName.substring(0, 1).toUpperCase())
-                      : null,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    displayName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+        child: LabPanel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  LabAvatar(name: name, url: user?.photoURL ?? ''),
+                  const SizedBox(width: 10),
+                  const Chip(label: Text('Herkese açık')),
+                ],
+              ),
+              const Divider(height: 24),
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  onChanged: (_) => setState(() {}),
+                  expands: true,
+                  maxLines: null,
+                  textAlignVertical: TextAlignVertical.top,
+                  keyboardType: TextInputType.multiline,
+                  textCapitalization: TextCapitalization.sentences,
+                  autocorrect: true,
+                  enableSuggestions: true,
+                  decoration: const InputDecoration(
+                    hintText: 'Gönderi oluşturmak için bir şeyler yazınız...',
+                    filled: false,
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
                   ),
                 ),
-                const Chip(label: Text('Herkese açık')),
-              ],
-            ),
-            Expanded(
-              child: TextField(
-                controller: _controller,
-                onChanged: (_) => setState(() {}),
-                maxLines: null,
-                autofocus: true,
-                keyboardType: TextInputType.multiline,
-                textCapitalization: TextCapitalization.sentences,
-                autocorrect: true,
-                enableSuggestions: true,
-                decoration: const InputDecoration(
-                  hintText: 'Gönderi oluşturmak için bir şeyler yazınız..',
-                  border: InputBorder.none,
-                ),
               ),
-            ),
-            if (_imageBytes != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Stack(
+              if (_imageBytes != null)
+                Stack(
                   alignment: Alignment.topRight,
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(12),
                       child: Image.memory(
                         _imageBytes!,
+                        height: 120,
                         width: double.infinity,
-                        height: 150,
                         fit: BoxFit.cover,
                       ),
                     ),
-                    IconButton.filledTonal(
+                    IconButton(
                       onPressed: () => setState(() {
                         _image = null;
                         _imageBytes = null;
@@ -2607,68 +2215,51 @@ class _CreatePostPageState extends State<CreatePostPage> {
                     ),
                   ],
                 ),
-              ),
-            if (_attachments.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
+              if (_attachments.isNotEmpty)
+                Wrap(
+                  spacing: 5,
                   children: [
-                    for (var index = 0; index < _attachments.length; index++)
+                    for (var i = 0; i < _attachments.length; i++)
                       InputChip(
-                        avatar: const Icon(
-                          Icons.insert_drive_file_outlined,
-                          size: 18,
-                        ),
-                        label: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 180),
-                          child: Text(
-                            _attachments[index]['name'].toString(),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
+                        label: Text(_attachments[i]['name'].toString()),
                         onDeleted: _busy
                             ? null
-                            : () =>
-                                  setState(() => _attachments.removeAt(index)),
+                            : () => setState(() {
+                                _attachments.removeAt(i);
+                              }),
                       ),
                   ],
                 ),
+            ],
+          ),
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 9),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              IconButton(
+                tooltip: 'Galeri',
+                onPressed: _busy ? null : () => _pickImage(ImageSource.gallery),
+                icon: const Icon(Icons.photo_outlined),
               ),
-            const Divider(),
-            Row(
-              children: [
-                IconButton(
-                  onPressed: _busy
-                      ? null
-                      : () => _pickImage(ImageSource.gallery),
-                  tooltip: 'Galeriden fotoğraf seç',
-                  icon: const Icon(Icons.photo_outlined),
-                ),
-                IconButton(
-                  onPressed: _busy
-                      ? null
-                      : () => _pickImage(ImageSource.camera),
-                  tooltip: 'Kamerayla fotoğraf çek',
-                  icon: const Icon(Icons.camera_alt_outlined),
-                ),
-                IconButton(
-                  onPressed: _busy || _attachments.length >= 5
-                      ? null
-                      : _pickDocuments,
-                  tooltip: 'Belge ekle',
-                  icon: const Icon(Icons.attach_file),
-                ),
-                const Expanded(
-                  child: Text(
-                    'Fotoğraf veya belge ekle',
-                    style: TextStyle(color: _muted),
-                  ),
-                ),
-              ],
-            ),
-          ],
+              IconButton(
+                tooltip: 'Kamera',
+                onPressed: _busy ? null : () => _pickImage(ImageSource.camera),
+                icon: const Icon(Icons.camera_alt_outlined),
+              ),
+              IconButton(
+                tooltip: 'Belge ekle',
+                onPressed: _busy || _attachments.length >= 5
+                    ? null
+                    : _pickDocuments,
+                icon: const Icon(Icons.attach_file),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -2727,7 +2318,10 @@ class _MessagesPageState extends State<MessagesPage> {
           ),
         ),
       );
-      if (mounted) setState(() { _conversations = _loadConversations(); });
+      if (mounted)
+        setState(() {
+          _conversations = _loadConversations();
+        });
     } catch (error) {
       if (!mounted) return;
       final message = error is KariyerApiException
@@ -2745,227 +2339,129 @@ class _MessagesPageState extends State<MessagesPage> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _PageHeader(
-          title: 'Mesajlar',
-          trailing: IconButton(
-            tooltip: 'Yeni mesaj',
-            onPressed: _startConversation,
-            icon: const Icon(Icons.edit_square, color: _ink),
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _PageHeader(
+        title: 'Mesajlar',
+        trailing: LabIconBox(
+          icon: Icons.edit_outlined,
+          onTap: _startConversation,
+          tooltip: 'Yeni mesaj',
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(24, 8, 24, 16),
+        child: TextField(
+          controller: _search,
+          onChanged: (_) => setState(() {}),
+          decoration: const InputDecoration(
+            hintText: 'Mesajlarda ara...',
+            prefixIcon: Icon(Icons.search),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
-          child: SizedBox(
-            height: 42,
-            child: TextField(
-              controller: _search,
-              onChanged: (_) => setState(() {}),
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: 'Mesajlarda ara...',
-                prefixIcon: const Icon(Icons.search, size: 21),
-                suffixIcon: _search.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Aramayı temizle',
-                        onPressed: () {
-                          _search.clear();
-                          setState(() {});
-                        },
-                        icon: const Icon(Icons.close, size: 18),
-                      ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 8),
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
+      ),
+      Expanded(
+        child: FutureBuilder<List<_Json>>(
+          future: _conversations,
+          builder: (context, snapshot) {
+            if (snapshot.connectionState != ConnectionState.done)
+              return const Center(child: CircularProgressIndicator());
+            if (snapshot.hasError)
+              return Center(
+                child: TextButton.icon(
+                  onPressed: () => setState(() {
+                    _conversations = _loadConversations();
+                  }),
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Mesajlar yüklenemedi. Yeniden dene.'),
                 ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
+              );
+            final query = _search.text.toLowerCase().trim();
+            final entries = (snapshot.data ?? const <_Json>[]).where((c) {
+              final p = _asMap(c['otherUser']);
+              return (_string(p['fullName']) + ' ' + _string(c['lastMessage']))
+                  .toLowerCase()
+                  .contains(query);
+            }).toList();
+            if (entries.isEmpty)
+              return Center(
+                child: TextButton.icon(
+                  onPressed: _startConversation,
+                  icon: const Icon(Icons.add),
+                  label: const Text('Yeni sohbet başlat'),
                 ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: _blue),
-                ),
-              ),
-            ),
-          ),
-        ),
-        Expanded(
-          child: FutureBuilder<List<_Json>>(
-            future: _conversations,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              if (snapshot.hasError) {
-                return Center(
-                  child: TextButton.icon(
-                    onPressed: () =>
-                        setState(() { _conversations = _loadConversations(); }),
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Mesajlar alınamadı. Yeniden dene.'),
-                  ),
-                );
-              }
-              final query = _search.text.trim().toLowerCase();
-              final conversations = (snapshot.data ?? const <_Json>[]).where((
-                entry,
-              ) {
-                final person = _asMap(entry['otherUser']);
-                return _string(person['fullName'])
-                        .toLowerCase()
-                        .contains(query) ||
-                    _string(entry['lastMessage']).toLowerCase().contains(query);
-              }).toList();
-              if (conversations.isEmpty) {
-                return Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        query.isEmpty
-                            ? 'Henüz sohbetin yok.'
-                            : 'Bu aramayla eşleşen sohbet yok.',
-                      ),
-                      if (query.isEmpty)
-                        TextButton.icon(
-                          onPressed: _startConversation,
-                          icon: const Icon(Icons.add),
-                          label: const Text('Birine mesaj gönder'),
+              );
+            return ListView.separated(
+              padding: const EdgeInsets.fromLTRB(24, 0, 24, 16),
+              itemCount: entries.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, i) {
+                final c = entries[i], p = _asMap(entries[i]['otherUser']);
+                final name = _string(p['fullName'], 'Kullanıcı');
+                return InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () async {
+                    await Navigator.of(context).push<void>(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ChatPage(
+                          conversationId: _string(c['_id']),
+                          name: name,
                         ),
-                    ],
-                  ),
-                );
-              }
-              return ListView.separated(
-                padding: const EdgeInsets.only(bottom: 12),
-                itemCount: conversations.length,
-                separatorBuilder: (context, index) => const Divider(
-                  height: 1,
-                  indent: 74,
-                  endIndent: 0,
-                  color: Color(0xFFB8B8B8),
-                ),
-                itemBuilder: (context, index) {
-                  final conversation = conversations[index];
-                  final person = _asMap(conversation['otherUser']);
-                  final name = _string(person['fullName'], 'Kullanıcı');
-                  return InkWell(
-                    onTap: () {
-                      Navigator.push<void>(
-                        context,
-                        MaterialPageRoute<void>(
-                          builder: (_) => ChatPage(
-                            conversationId: _string(conversation['_id']),
-                            name: name,
+                      ),
+                    );
+                    if (mounted)
+                      setState(() {
+                        _conversations = _loadConversations();
+                      });
+                  },
+                  child: LabPanel(
+                    child: Row(
+                      children: [
+                        LabAvatar(
+                          name: name,
+                          url: _string(p['avatarUrl']),
+                          radius: 23,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                _string(c['lastMessage'], 'Sohbeti aç'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: labMuted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ).whenComplete(() {
-                        if (mounted)
-                          setState(() { _conversations = _loadConversations(); });
-                      });
-                    },
-                    child: SizedBox(
-                      height: 80,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 10, 18, 10),
-                        child: Row(
-                          children: [
-                            Stack(
-                              clipBehavior: Clip.none,
-                              children: [
-                                const CircleAvatar(
-                                  radius: 24,
-                                  backgroundColor: Color(0xFF64748B),
-                                  foregroundColor: Colors.white,
-                                  child: Icon(Icons.person, size: 30),
-                                ),
-                                Positioned(
-                                  right: -1,
-                                  bottom: 0,
-                                  child: Container(
-                                    width: 11,
-                                    height: 11,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF22C55E),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: Theme.of(context)
-                                            .scaffoldBackgroundColor,
-                                        width: 1.5,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w600,
-                                      color: _ink,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    _string(
-                                      conversation['lastMessage'],
-                                      'Henüz mesaj yok',
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      color: _muted,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  _timeAgo(conversation['lastMessageAt']),
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    color: _muted,
-                                  ),
-                                ),
-                                const SizedBox(height: 6),
-                              ],
-                            ),
-                          ],
+                        Text(
+                          _timeAgo(c['lastMessageAt']),
+                          style: const TextStyle(color: labMuted, fontSize: 11),
                         ),
-                      ),
+                      ],
                     ),
-                  );
-                },
-              );
-            },
-          ),
+                  ),
+                );
+              },
+            );
+          },
         ),
-      ],
-    );
-  }
+      ),
+    ],
+  );
 }
 
 class _NewConversationDialog extends StatefulWidget {
@@ -3126,7 +2622,9 @@ class _ChatPageState extends State<ChatPage> {
       );
       if (!mounted) return;
       _controller.clear();
-      setState(() { _messages = _loadMessages(); });
+      setState(() {
+        _messages = _loadMessages();
+      });
     } catch (error) {
       if (!mounted) return;
       final message = error is KariyerApiException
@@ -3154,15 +2652,16 @@ class _ChatPageState extends State<ChatPage> {
           child: FutureBuilder<List<_Json>>(
             future: _messages,
             builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done)
+              if (snapshot.connectionState != ConnectionState.done &&
+                  !snapshot.hasData)
                 return const Center(child: CircularProgressIndicator());
               if (snapshot.hasError)
                 return Center(
-                  child: TextButton.icon(
-                    onPressed: () =>
-                        setState(() { _messages = _loadMessages(); }),
-                    icon: const Icon(Icons.refresh),
-                    label: const Text('Mesajlar yüklenemedi. Yeniden dene.'),
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      _messages = _loadMessages();
+                    }),
+                    child: const Text('Yeniden dene'),
                   ),
                 );
               final messages = snapshot.data ?? const <_Json>[];
@@ -3180,25 +2679,44 @@ class _ChatPageState extends State<ChatPage> {
                           : Alignment.centerLeft,
                       child: ConstrainedBox(
                         constraints: BoxConstraints(
-                          maxWidth: MediaQuery.sizeOf(context).width * .76,
+                          maxWidth: MediaQuery.sizeOf(context).width * .75,
                         ),
-                        child: Container(
-                          margin: const EdgeInsets.only(bottom: 9),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: message['isMine'] == true
-                                ? _blue
-                                : const Color(0xFFE8EEF9),
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Text(
-                            _string(message['text']),
-                            style: TextStyle(
-                              color: message['isMine'] == true
-                                  ? Colors.white
-                                  : _ink,
+                        child: Column(
+                          crossAxisAlignment: message['isMine'] == true
+                              ? CrossAxisAlignment.end
+                              : CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 13,
+                                vertical: 11,
+                              ),
+                              decoration: BoxDecoration(
+                                color: message['isMine'] == true
+                                    ? labBlue
+                                    : const Color(0xFFD9DDE3),
+                                borderRadius: BorderRadius.circular(13),
+                              ),
+                              child: Text(
+                                _string(message['text']),
+                                style: TextStyle(
+                                  color: message['isMine'] == true
+                                      ? Colors.white
+                                      : labInk,
+                                ),
+                              ),
                             ),
-                          ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(3, 4, 3, 15),
+                              child: Text(
+                                _timeAgo(message['createdAt']),
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: labMuted,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -3209,25 +2727,24 @@ class _ChatPageState extends State<ChatPage> {
         ),
         SafeArea(
           top: false,
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _controller,
-                  decoration: const InputDecoration(hintText: 'Mesaj yaz...'),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _controller,
+                    decoration: const InputDecoration(hintText: 'Mesaj yaz...'),
+                  ),
                 ),
-              ),
-              IconButton(
-                onPressed: _sending ? null : _sendMessage,
-                icon: _sending
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.send, color: _blue),
-              ),
-            ],
+                const SizedBox(width: 8),
+                LabIconBox(
+                  icon: Icons.send_outlined,
+                  onTap: _sending ? null : _sendMessage,
+                  tooltip: 'Gönder',
+                ),
+              ],
+            ),
           ),
         ),
       ],
@@ -3254,74 +2771,177 @@ class _NotificationsPageState extends State<NotificationsPage> {
     return KariyerApi.notifications(idToken: token);
   }
 
+  String _filter = 'Tümü';
+  Future<void> _read() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    try {
+      final token = await user.getIdToken();
+      if (token == null) return;
+      await KariyerApi.readNotifications(idToken: token);
+      if (mounted)
+        setState(() {
+          _notifications = _load();
+        });
+    } catch (_) {
+      if (mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Bildirimler güncellenemedi.')),
+        );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Bildirimler')),
-    body: FutureBuilder<List<_Json>>(
-      future: _notifications,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snapshot.hasError) {
-          return Center(
-            child: TextButton.icon(
-              onPressed: () => setState(() { _notifications = _load(); }),
-              icon: const Icon(Icons.refresh),
-              label: const Text('Bildirimler alınamadı. Yeniden dene.'),
-            ),
-          );
-        }
-        final entries = snapshot.data ?? const <_Json>[];
-        if (entries.isEmpty)
-          return const Center(child: Text('Henüz bildirimin yok.'));
-        return RefreshIndicator(
-          onRefresh: () async {
-            final next = _load();
-            setState(() { _notifications = next; });
-            try {
-              await next;
-            } catch (_) {}
-          },
-          child: ListView.separated(
-            physics: const AlwaysScrollableScrollPhysics(),
-            itemCount: entries.length,
-            separatorBuilder: (_, __) => const Divider(indent: 72),
-            itemBuilder: (context, index) {
-              final item = entries[index];
-              final actor = _asMap(item['actor']);
-              final post = _asMap(item['post']);
-              final who = _string(actor['fullName'], 'Bir kullanıcı');
-              final type = _string(item['type']);
-              final text = type == 'like'
-                  ? 'gönderini beğendi'
-                  : type == 'comment'
-                  ? 'gönderine yorum yaptı'
-                  : type == 'follow'
-                  ? 'seni takip etmeye başladı'
-                  : 'sana mesaj gönderdi';
-              return ListTile(
-                leading: CircleAvatar(
-                  child: Icon(
-                    type == 'like'
-                        ? Icons.favorite
-                        : type == 'message'
-                        ? Icons.chat_bubble
-                        : Icons.mode_comment,
-                    color: type == 'like' ? Colors.pink : _blue,
+    appBar: AppBar(
+      title: const Text('Bildirimler'),
+      actions: [
+        TextButton(
+          onPressed: _read,
+          child: const Text('Tümünü okundu işaretle'),
+        ),
+      ],
+    ),
+    body: Column(
+      children: [
+        SizedBox(
+          height: 38,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: [
+              for (final f in const ['Tümü', 'Etkileşimler', 'Takip', 'Sistem'])
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: Text(f),
+                    selected: _filter == f,
+                    onSelected: (_) => setState(() {
+                      _filter = f;
+                    }),
                   ),
                 ),
-                title: Text('$who $text'),
-                subtitle: Text(
-                  _string(post['content']).isEmpty
-                      ? _timeAgo(item['createdAt'])
-                      : '${_string(post['content'])} · ${_timeAgo(item['createdAt'])}',
+            ],
+          ),
+        ),
+        Expanded(
+          child: FutureBuilder<List<_Json>>(
+            future: _notifications,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState != ConnectionState.done)
+                return const Center(child: CircularProgressIndicator());
+              if (snapshot.hasError)
+                return Center(
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      _notifications = _load();
+                    }),
+                    child: const Text('Yeniden dene'),
+                  ),
+                );
+              final entries = (snapshot.data ?? const <_Json>[]).where((n) {
+                final type = n['type'];
+                return _filter == 'Tümü' ||
+                    (_filter == 'Takip' && type == 'follow') ||
+                    (_filter == 'Etkileşimler' &&
+                        ['like', 'comment', 'message'].contains(type)) ||
+                    (_filter == 'Sistem' &&
+                        ![
+                          'like',
+                          'comment',
+                          'message',
+                          'follow',
+                        ].contains(type));
+              }).toList();
+              if (entries.isEmpty)
+                return const Center(child: Text('Henüz bildirim yok.'));
+              return RefreshIndicator(
+                onRefresh: () async {
+                  final f = _load();
+                  setState(() {
+                    _notifications = f;
+                  });
+                  try {
+                    await f;
+                  } catch (_) {}
+                },
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    LabPanel(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < entries.length; i++) ...[
+                            Builder(
+                              builder: (context) {
+                                final n = entries[i],
+                                    actor = _asMap(n['actor']),
+                                    post = _asMap(n['post']);
+                                final type = _string(n['type']);
+                                final description = switch (type) {
+                                  'like' => 'gönderini beğendi',
+                                  'comment' => 'gönderine yorum yaptı',
+                                  'follow' => 'seni takip etmeye başladı',
+                                  'message' => 'sana mesaj gönderdi',
+                                  _ => 'yeni bildirim',
+                                };
+                                return ListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  leading: LabAvatar(
+                                    name: _string(actor['fullName']),
+                                    url: _string(actor['avatarUrl']),
+                                    radius: 18,
+                                  ),
+                                  title: Text(
+                                    _string(actor['fullName'], 'BuildLab'),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    description,
+                                    style: const TextStyle(
+                                      color: labMuted,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                  trailing: Text(
+                                    _timeAgo(n['createdAt']),
+                                    style: const TextStyle(
+                                      color: labMuted,
+                                      fontSize: 10,
+                                    ),
+                                  ),
+                                  onTap: () {
+                                    if (_string(post['_id']).isNotEmpty) {
+                                      Navigator.of(context).push(
+                                        MaterialPageRoute<void>(
+                                          builder: (_) =>
+                                              PostDetailPage(post: post),
+                                        ),
+                                      );
+                                    } else {
+                                      _openPerson(context, actor);
+                                    }
+                                  },
+                                );
+                              },
+                            ),
+                            if (i < entries.length - 1)
+                              const Divider(height: 1),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               );
             },
           ),
-        );
-      },
+        ),
+      ],
     ),
   );
 }
@@ -3336,110 +2956,149 @@ class SettingsPage extends StatefulWidget {
     required this.onHighContrastChanged,
     required this.onColorBlindModeChanged,
   });
-  final bool dark;
-  final bool highContrast;
+  final bool dark, highContrast;
   final String colorBlindMode;
-  final ValueChanged<bool> onThemeChanged;
-  final ValueChanged<bool> onHighContrastChanged;
+  final ValueChanged<bool> onThemeChanged, onHighContrastChanged;
   final ValueChanged<String> onColorBlindModeChanged;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  late bool _dark = widget.dark;
-  late bool _highContrast = widget.highContrast;
-  late String _colorBlindMode = widget.colorBlindMode;
-
-  void _setTheme(bool value) {
-    setState(() => _dark = value);
+  late bool _dark = widget.dark, _contrast = widget.highContrast;
+  late String _mode = widget.colorBlindMode;
+  void _theme(bool value) {
+    setState(() {
+      _dark = value;
+    });
     widget.onThemeChanged(value);
   }
 
-  void _setHighContrast(bool value) {
-    setState(() => _highContrast = value);
+  void _high(bool value) {
+    setState(() {
+      _contrast = value;
+    });
     widget.onHighContrastChanged(value);
   }
 
-  void _setColorBlindMode(String value) {
-    setState(() => _colorBlindMode = value);
+  void _color(String value) {
+    setState(() {
+      _mode = value;
+    });
     widget.onColorBlindModeChanged(value);
+  }
+
+  void _go(Widget page) =>
+      Navigator.of(context)
+          .push<void>(MaterialPageRoute<void>(builder: (_) => page));
+  Future<void> _logout() async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Çıkış yap'),
+        content: const Text('Hesabından çıkmak istiyor musun?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Çıkış yap'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true || !mounted) return;
+    await FirebaseAuth.instance.signOut();
+    if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Ayarlar')),
+    appBar: AppBar(
+      title: const Text(
+        'Ayarlar',
+        style: TextStyle(fontSize: 25, fontWeight: FontWeight.w700),
+      ),
+    ),
     body: ListView(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 22),
       children: [
-        const _SectionLabel('HESAP'),
-        _SettingsTile(
-          icon: Icons.person_outline,
-          title: 'Hesap Ayarları',
-          subtitle: 'Hesap bilgilerini görüntüle',
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => const AccountSettingsPage(),
+        _SettingsGroup(
+          title: 'HESAP',
+          items: [
+            (
+              Icons.account_circle_outlined,
+              'Hesap Ayarları',
+              () => _go(const AccountSettingsPage()),
             ),
-          ),
+            (
+              Icons.lock_outline,
+              'Güvenlik ve Şifre',
+              () => _go(const PasswordResetPage()),
+            ),
+          ],
         ),
-        _SettingsTile(
-          icon: Icons.lock_outline,
-          title: 'Güvenlik ve Şifre',
-          onTap: () => Navigator.push(
-            context,
-            MaterialPageRoute<void>(builder: (_) => const PasswordResetPage()),
-          ),
-        ),
-        const _SectionLabel('ERİŞİLEBİLİRLİK'),
-        _SettingsTile(
-          icon: Icons.accessibility_new,
-          title: 'Erişilebilirlik',
-          subtitle: 'Tema, kontrast ve renk seçenekleri',
-          onTap: () => Navigator.push<void>(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => AccessibilitySettingsPage(
-                dark: _dark,
-                highContrast: _highContrast,
-                colorBlindMode: _colorBlindMode,
-                onThemeChanged: _setTheme,
-                onHighContrastChanged: _setHighContrast,
-                onColorBlindModeChanged: _setColorBlindMode,
+        _SettingsGroup(
+          title: 'GÖRÜNÜM VE ERİŞİLEBİLİRLİK',
+          items: [
+            (
+              Icons.accessibility_new,
+              'Görünüm ve Erişilebilirlik',
+              () => _go(
+                AccessibilitySettingsPage(
+                  dark: _dark,
+                  highContrast: _contrast,
+                  colorBlindMode: _mode,
+                  onThemeChanged: _theme,
+                  onHighContrastChanged: _high,
+                  onColorBlindModeChanged: _color,
+                ),
               ),
             ),
-          ),
+          ],
         ),
-        const _SectionLabel('TERCİHLER'),
-        _SettingsTile(
-          icon: Icons.notifications_outlined,
-          title: 'Bildirimler',
-          subtitle: 'Beğeni, yorum ve mesaj bildirimleri',
-          onTap: () => Navigator.push<void>(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => const NotificationPreferencesPage(),
+        _SettingsGroup(
+          title: 'TERCİHLER',
+          items: [
+            (
+              Icons.notifications_none,
+              'Bildirimler',
+              () => _go(const NotificationPreferencesPage()),
             ),
-          ),
-        ),
-        _SettingsTile(
-          icon: Icons.privacy_tip_outlined,
-          title: 'Gizlilik',
-          subtitle: 'Profil görünürlüğü ve mesaj izinleri',
-          onTap: () => Navigator.push<void>(
-            context,
-            MaterialPageRoute<void>(
-              builder: (_) => const PrivacySettingsPage(),
+            (
+              Icons.privacy_tip_outlined,
+              'Gizlilik',
+              () => _go(const PrivacySettingsPage()),
             ),
-          ),
+          ],
         ),
-        const _SectionLabel('DİĞER'),
-        _SettingsTile(
-          icon: Icons.help_outline,
-          title: 'Yardım ve Destek',
-          onTap: () =>
-              _showInfo(context, 'Destek bağlantısı henüz tanımlanmamış.'),
+        _SettingsGroup(
+          title: 'DİĞER',
+          items: [
+            (
+              Icons.help_outline,
+              'Yardım ve Destek',
+              () =>
+                  _showInfo(context, 'Destek bağlantısı henüz tanımlanmamış.'),
+            ),
+          ],
+        ),
+        OutlinedButton.icon(
+          onPressed: _logout,
+          style: OutlinedButton.styleFrom(foregroundColor: Colors.red),
+          icon: const Icon(Icons.logout),
+          label: const Text('Çıkış Yap'),
+        ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          onPressed: () => _go(const _DeleteAccountPage()),
+          style: FilledButton.styleFrom(
+            backgroundColor: const Color(0xFFD92323),
+          ),
+          icon: const Icon(Icons.delete_outline),
+          label: const Text('Hesabı Sil'),
         ),
       ],
     ),
@@ -3558,7 +3217,9 @@ class _NotificationPreferencesPageState
         ),
         SwitchListTile(
           value: _messages,
-          onChanged: (value) => setState(() { _messages = value; }),
+          onChanged: (value) => setState(() {
+            _messages = value;
+          }),
           secondary: const Icon(Icons.chat_bubble_outline),
           title: const Text('Mesajlar'),
         ),
@@ -3581,6 +3242,13 @@ class _PrivacySettingsPageState extends State<PrivacySettingsPage> {
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        _SettingsTile(
+          icon: Icons.block,
+          title: 'Engellenen Kullanıcılar',
+          onTap: () => Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(builder: (_) => const _BlockedUsersPage()),
+          ),
+        ),
         const Text(
           'Profilini ve sana kimlerin ulaşabileceğini yönet.',
           style: TextStyle(color: _muted),
@@ -3629,150 +3297,38 @@ class AccessibilitySettingsPage extends StatefulWidget {
 }
 
 class _AccessibilitySettingsPageState extends State<AccessibilitySettingsPage> {
-  late bool _dark = widget.dark;
-  late bool _highContrast = widget.highContrast;
-  late String _colorBlindMode = widget.colorBlindMode;
-
-  void _setTheme(bool dark) {
-    setState(() => _dark = dark);
+  late bool _dark = widget.dark, _contrast = widget.highContrast;
+  late String _mode = widget.colorBlindMode;
+  void _select(int index) {
+    final dark = index == 1;
+    final contrast = index == 2;
+    final mode = switch (index) {
+      3 => 'deuteranopia',
+      4 => 'tritanopia',
+      5 => 'protanopia',
+      _ => 'none',
+    };
+    setState(() {
+      _dark = dark;
+      _contrast = contrast;
+      _mode = mode;
+    });
     widget.onThemeChanged(dark);
-  }
-
-  void _toggleHighContrast() {
-    final value = !_highContrast;
-    setState(() => _highContrast = value);
-    widget.onHighContrastChanged(value);
-  }
-
-  void _setColorBlindMode(String mode) {
-    final value = _colorBlindMode == mode ? 'none' : mode;
-    setState(() => _colorBlindMode = value);
-    widget.onColorBlindModeChanged(value);
-  }
-
-  Widget _option({
-    required String label,
-    required bool selected,
-    required VoidCallback onTap,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    final contrast = _highContrast;
-    final outline = contrast
-        ? (_dark ? Colors.white : Colors.black)
-        : const Color(0xFF909090);
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(6),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Row(
-            children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: selected ? scheme.primary : Colors.transparent,
-                  border: Border.all(
-                    color: selected ? scheme.primary : outline,
-                    width: selected ? 2 : 1,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 22),
-              Expanded(
-                child: Container(
-                  height: 31,
-                  alignment: Alignment.centerLeft,
-                  padding: const EdgeInsets.symmetric(horizontal: 13),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).scaffoldBackgroundColor,
-                    border: Border.all(color: outline),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      color: scheme.primary,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+    widget.onHighContrastChanged(contrast);
+    widget.onColorBlindModeChanged(mode);
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Erişilebilirlik')),
+    appBar: AppBar(title: const Text('Tema Ayarları')),
     body: ListView(
-      padding: const EdgeInsets.only(top: 21, bottom: 24),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(24, 0, 24, 14),
-          child: Text(
-            'Görünüm',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: _ink,
-            ),
-          ),
-        ),
-        _option(
-          label: 'Açık Tema',
-          selected: !_dark,
-          onTap: () => _setTheme(false),
-        ),
-        const SizedBox(height: 17),
-        _option(
-          label: 'Koyu Tema',
-          selected: _dark,
-          onTap: () => _setTheme(true),
-        ),
-        const SizedBox(height: 14),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(24, 4, 24, 14),
-          child: Text(
-            'Renk ve kontrast',
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w700,
-              color: _ink,
-            ),
-          ),
-        ),
-        _option(
-          label: 'Yüksek Kontrast',
-          selected: _highContrast,
-          onTap: _toggleHighContrast,
-        ),
-        const SizedBox(height: 17),
-        _option(
-          label: 'Deuteranopia için optimize edilmiş',
-          selected: _colorBlindMode == 'deuteranopia',
-          onTap: () => _setColorBlindMode('deuteranopia'),
-        ),
-        const SizedBox(height: 17),
-        _option(
-          label: 'Tritanopia için optimize edilmiş',
-          selected: _colorBlindMode == 'tritanopia',
-          onTap: () => _setColorBlindMode('tritanopia'),
-        ),
-        const SizedBox(height: 17),
-        _option(
-          label: 'Protanopia için optimize edilmiş',
-          selected: _colorBlindMode == 'protanopia',
-          onTap: () => _setColorBlindMode('protanopia'),
+        _ThemeOptions(
+          dark: _dark,
+          contrast: _contrast,
+          mode: _mode,
+          select: _select,
         ),
       ],
     ),
@@ -3876,9 +3432,13 @@ class _AuthPageState extends State<AuthPage> {
     final provider = OAuthProvider('apple.com');
     final user = auth.currentUser;
     if (kIsWeb) {
-      return user == null ? auth.signInWithPopup(provider) : user.linkWithPopup(provider);
+      return user == null
+          ? auth.signInWithPopup(provider)
+          : user.linkWithPopup(provider);
     }
-    return user == null ? auth.signInWithProvider(provider) : user.linkWithProvider(provider);
+    return user == null
+        ? auth.signInWithProvider(provider)
+        : user.linkWithProvider(provider);
   }
 
   Future<UserCredential> _emailCredential() async {
@@ -3974,7 +3534,9 @@ class _AuthPageState extends State<AuthPage> {
       );
       return;
     }
-    setState(() { _registrationPassword = true; });
+    setState(() {
+      _registrationPassword = true;
+    });
   }
 
   void _switchMode() {
@@ -3987,40 +3549,73 @@ class _AuthPageState extends State<AuthPage> {
   Widget _authField({required bool password}) => TextField(
     controller: password ? _password : _email,
     obscureText: password,
-    keyboardType: password ? TextInputType.visiblePassword : TextInputType.emailAddress,
+    keyboardType: password
+        ? TextInputType.visiblePassword
+        : TextInputType.emailAddress,
     textInputAction: password ? TextInputAction.done : TextInputAction.next,
     decoration: InputDecoration(
       hintText: password ? '**********' : 'email@domain.com',
       hintStyle: const TextStyle(color: _muted, fontSize: 14),
-      prefixIcon: _creating && !_registrationPassword ? null
-          : Icon(password ? Icons.lock_outline : Icons.mail_outline, size: 20, color: _muted),
+      prefixIcon: _creating && !_registrationPassword
+          ? null
+          : Icon(
+              password ? Icons.lock_outline : Icons.mail_outline,
+              size: 20,
+              color: _muted,
+            ),
       filled: true,
       fillColor: const Color(0xFFFAFBFC),
       contentPadding: const EdgeInsets.symmetric(horizontal: 15, vertical: 16),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: _authBorder)),
-      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: _authBorder)),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: _authBorder),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: _authBorder),
+      ),
     ),
   );
 
-  Widget _authButton({required String label, required VoidCallback? onPressed, bool arrow = false}) =>
-    FilledButton(
-      style: FilledButton.styleFrom(
-        backgroundColor: _authPrimary,
-        foregroundColor: Colors.white,
-        minimumSize: const Size.fromHeight(52),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      ),
-      onPressed: _busy ? null : onPressed,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          Center(child: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
-          if (arrow) Align(alignment: Alignment.centerRight, child: SvgPicture.asset('assets/auth/arrow.svg', width: 18, height: 18)),
-        ],
-      ),
-    );
+  Widget _authButton({
+    required String label,
+    required VoidCallback? onPressed,
+    bool arrow = false,
+  }) => FilledButton(
+    style: FilledButton.styleFrom(
+      backgroundColor: _authPrimary,
+      foregroundColor: Colors.white,
+      minimumSize: const Size.fromHeight(52),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    onPressed: _busy ? null : onPressed,
+    child: Stack(
+      alignment: Alignment.center,
+      children: [
+        Center(
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+          ),
+        ),
+        if (arrow)
+          Align(
+            alignment: Alignment.centerRight,
+            child: SvgPicture.asset(
+              'assets/auth/arrow.svg',
+              width: 18,
+              height: 18,
+            ),
+          ),
+      ],
+    ),
+  );
 
-  Widget _providerButton(String label, String asset, VoidCallback action) => OutlinedButton(
+  Widget _providerButton(
+    String label,
+    String asset,
+    VoidCallback action,
+  ) => OutlinedButton(
     style: OutlinedButton.styleFrom(
       minimumSize: const Size.fromHeight(48),
       foregroundColor: _ink,
@@ -4033,7 +3628,13 @@ class _AuthPageState extends State<AuthPage> {
       children: [
         SvgPicture.asset(asset, width: 20, height: 20),
         const SizedBox(width: 10),
-        Flexible(child: Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600))),
+        Flexible(
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+          ),
+        ),
       ],
     ),
   );
@@ -4066,112 +3667,261 @@ class _AuthPageState extends State<AuthPage> {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 5,
+                        ),
                         decoration: BoxDecoration(
                           border: Border.all(color: _authBorder),
                           borderRadius: BorderRadius.circular(20),
                         ),
-                        child: Row(mainAxisSize: MainAxisSize.min, children: [
-                          SvgPicture.asset('assets/auth/lock.svg', width: 14, height: 14),
-                          const SizedBox(width: 6),
-                          const Text('Güvenlik', style: TextStyle(color: _authPrimary, fontSize: 12, fontWeight: FontWeight.w600)),
-                        ]),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SvgPicture.asset(
+                              'assets/auth/lock.svg',
+                              width: 14,
+                              height: 14,
+                            ),
+                            const SizedBox(width: 6),
+                            const Text(
+                              'Güvenlik',
+                              style: TextStyle(
+                                color: _authPrimary,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const Text('Hesap oluştur', style: TextStyle(color: _ink, fontSize: 32, fontWeight: FontWeight.w700)),
+                    const Text(
+                      'Hesap oluştur',
+                      style: TextStyle(
+                        color: _ink,
+                        fontSize: 32,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
                     const SizedBox(height: 8),
-                    const Text('Uygulamaya kaydolmak için e-posta adresinizi girin', style: TextStyle(color: _muted, fontSize: 14, height: 1.55)),
+                    const Text(
+                      'Uygulamaya kaydolmak için e-posta adresinizi girin',
+                      style: TextStyle(
+                        color: _muted,
+                        fontSize: 14,
+                        height: 1.55,
+                      ),
+                    ),
                     const SizedBox(height: 24),
-                    _authCard(Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _authField(password: false),
-                        const SizedBox(height: 12),
-                        _authButton(label: 'Devam et', onPressed: _continueRegistration),
-                        const SizedBox(height: 16),
-                        const Row(children: [
-                          Expanded(child: Divider(color: _authBorder)),
-                          Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Text('ya da', style: TextStyle(color: _muted))),
-                          Expanded(child: Divider(color: _authBorder)),
-                        ]),
-                        const SizedBox(height: 16),
-                        _providerButton('Google ile devam et', 'assets/auth/google.svg', () => _runProviderSignIn(_googleCredential)),
-                        const SizedBox(height: 12),
-                        _providerButton('Apple ile devam et', 'assets/auth/apple.svg', () => _runProviderSignIn(_appleCredential)),
-                      ],
-                    )),
+                    _authCard(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _authField(password: false),
+                          const SizedBox(height: 12),
+                          _authButton(
+                            label: 'Devam et',
+                            onPressed: _continueRegistration,
+                          ),
+                          const SizedBox(height: 16),
+                          const Row(
+                            children: [
+                              Expanded(child: Divider(color: _authBorder)),
+                              Padding(
+                                padding: EdgeInsets.symmetric(horizontal: 12),
+                                child: Text(
+                                  'ya da',
+                                  style: TextStyle(color: _muted),
+                                ),
+                              ),
+                              Expanded(child: Divider(color: _authBorder)),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          _providerButton(
+                            'Google ile devam et',
+                            'assets/auth/google.svg',
+                            () => _runProviderSignIn(_googleCredential),
+                          ),
+                          const SizedBox(height: 12),
+                          _providerButton(
+                            'Apple ile devam et',
+                            'assets/auth/apple.svg',
+                            () => _runProviderSignIn(_appleCredential),
+                          ),
+                        ],
+                      ),
+                    ),
                     const SizedBox(height: 24),
-                    const Text('Devam et butonuna tıklayarak Hizmet Şartlarımızı ve Gizlilik Politikamızı kabul etmiş olursunuz.',
-                      style: TextStyle(color: _muted, fontSize: 13, height: 1.5)),
-                    TextButton(onPressed: _switchMode, child: const Text('Hesabın var mı? Giriş yap')),
+                    const Text(
+                      'Devam et butonuna tıklayarak Hizmet Şartlarımızı ve Gizlilik Politikamızı kabul etmiş olursunuz.',
+                      style: TextStyle(
+                        color: _muted,
+                        fontSize: 13,
+                        height: 1.5,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: _switchMode,
+                      child: const Text('Hesabın var mı? Giriş yap'),
+                    ),
                   ] else ...[
                     Center(
                       child: SizedBox(
-                        width: 236, height: 88,
-                        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                          const Icon(Icons.circle, size: 6, color: _authPrimary),
-                          const SizedBox(width: 4),
-                          const SizedBox(width: 32, child: Divider(color: _authBorder)),
-                          const SizedBox(width: 14),
-                          Container(
-                            width: 60, height: 60,
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF64748B),
-                              borderRadius: BorderRadius.circular(17),
-                              boxShadow: const [BoxShadow(color: Color(0x290F172A), blurRadius: 6, offset: Offset(0, 5))],
+                        width: 236,
+                        height: 88,
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.circle,
+                              size: 6,
+                              color: _authPrimary,
                             ),
-                            child: Center(child: SvgPicture.asset('assets/auth/terminal.svg', width: 28, height: 28)),
-                          ),
-                          const SizedBox(width: 14),
-                          const SizedBox(width: 32, child: Divider(color: _authBorder)),
-                          const SizedBox(width: 4),
-                          const Icon(Icons.circle, size: 6, color: _authPrimary),
-                        ]),
+                            const SizedBox(width: 4),
+                            const SizedBox(
+                              width: 32,
+                              child: Divider(color: _authBorder),
+                            ),
+                            const SizedBox(width: 14),
+                            Container(
+                              width: 60,
+                              height: 60,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF64748B),
+                                borderRadius: BorderRadius.circular(17),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x290F172A),
+                                    blurRadius: 6,
+                                    offset: Offset(0, 5),
+                                  ),
+                                ],
+                              ),
+                              child: Center(
+                                child: SvgPicture.asset(
+                                  'assets/auth/terminal.svg',
+                                  width: 28,
+                                  height: 28,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            const SizedBox(
+                              width: 32,
+                              child: Divider(color: _authBorder),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(
+                              Icons.circle,
+                              size: 6,
+                              color: _authPrimary,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(height: 12),
-                    Text(_creating ? 'Şifre oluşturun' : 'Hesabınıza giriş yapın',
+                    Text(
+                      _creating ? 'Şifre oluşturun' : 'Hesabınıza giriş yapın',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: _ink, fontSize: 27, fontWeight: FontWeight.w700, letterSpacing: -0.85)),
-                    const SizedBox(height: 6),
-                    Text(_creating ? 'Hesabınızı tamamlamak için şifrenizi girin' : 'Devam etmek için şifrenizi girin',
-                      textAlign: TextAlign.center, style: const TextStyle(color: _muted, fontSize: 14)),
-                    const SizedBox(height: 30),
-                    _authCard(Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _authField(password: false),
-                        const SizedBox(height: 12),
-                        _authField(password: true),
-                        if (!_creating)
-                          Align(alignment: Alignment.centerRight, child: TextButton(
-                            onPressed: () => Navigator.push(context, MaterialPageRoute<void>(builder: (_) => const PasswordResetPage())),
-                            child: const Text('Şifremi unuttum', style: TextStyle(color: _authPrimary, fontWeight: FontWeight.w600)),
-                          )),
-                        const Divider(color: _authBorder),
-                        const SizedBox(height: 12),
-                        _authButton(label: _creating ? 'Hesap oluştur' : 'Giriş yap',
-                          onPressed: () => _runProviderSignIn(_emailCredential), arrow: true),
-                      ],
-                    )),
-                    const SizedBox(height: 36),
-                    Center(child: OutlinedButton(
-                      onPressed: _switchMode,
-                      style: OutlinedButton.styleFrom(
-                        side: const BorderSide(color: _authBorder),
-                        shape: const StadiumBorder(),
-                        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                      style: const TextStyle(
+                        color: _ink,
+                        fontSize: 27,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.85,
                       ),
-                      child: Text(_creating ? 'Giriş yap' : 'Hesabınız yok mu? Kayıt olun',
-                        style: const TextStyle(color: _authPrimary, fontWeight: FontWeight.w600)),
-                    )),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      _creating
+                          ? 'Hesabınızı tamamlamak için şifrenizi girin'
+                          : 'Devam etmek için şifrenizi girin',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: _muted, fontSize: 14),
+                    ),
+                    const SizedBox(height: 30),
+                    _authCard(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _authField(password: false),
+                          const SizedBox(height: 12),
+                          _authField(password: true),
+                          if (!_creating)
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => const PasswordResetPage(),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'Şifremi unuttum',
+                                  style: TextStyle(
+                                    color: _authPrimary,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          const Divider(color: _authBorder),
+                          const SizedBox(height: 12),
+                          _authButton(
+                            label: _creating ? 'Hesap oluştur' : 'Giriş yap',
+                            onPressed: () =>
+                                _runProviderSignIn(_emailCredential),
+                            arrow: true,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 36),
+                    Center(
+                      child: OutlinedButton(
+                        onPressed: _switchMode,
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: _authBorder),
+                          shape: const StadiumBorder(),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 22,
+                            vertical: 12,
+                          ),
+                        ),
+                        child: Text(
+                          _creating
+                              ? 'Giriş yap'
+                              : 'Hesabınız yok mu? Kayıt olun',
+                          style: const TextStyle(
+                            color: _authPrimary,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
                     if (!_creating) ...[
                       const SizedBox(height: 12),
-                      Wrap(alignment: WrapAlignment.center, children: [
-                        TextButton(onPressed: _busy ? null : () => _runProviderSignIn(_googleCredential), child: const Text('Google ile devam et')),
-                        TextButton(onPressed: _busy ? null : () => _runProviderSignIn(_githubCredential), child: const Text('GitHub ile devam et')),
-                      ]),
+                      Wrap(
+                        alignment: WrapAlignment.center,
+                        children: [
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _runProviderSignIn(_googleCredential),
+                            child: const Text('Google ile devam et'),
+                          ),
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => _runProviderSignIn(_githubCredential),
+                            child: const Text('GitHub ile devam et'),
+                          ),
+                        ],
+                      ),
                     ],
                   ],
                 ],
@@ -4345,26 +4095,48 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
                 Align(
                   alignment: Alignment.centerLeft,
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
                     decoration: BoxDecoration(
                       color: const Color(0xFFEAF0F8),
                       border: Border.all(color: const Color(0xFFCBD5E1)),
                       borderRadius: BorderRadius.circular(24),
                     ),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      SvgPicture.asset('assets/auth/reset-lock.svg', width: 18, height: 18),
-                      const SizedBox(width: 8),
-                      const Icon(Icons.circle, size: 6, color: Color(0xFF1E3A8A)),
-                    ]),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SvgPicture.asset(
+                          'assets/auth/reset-lock.svg',
+                          width: 18,
+                          height: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(
+                          Icons.circle,
+                          size: 6,
+                          color: Color(0xFF1E3A8A),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text('Şifrenizi mi unuttunuz?', style: TextStyle(
-                  color: _ink, fontSize: 26, fontWeight: FontWeight.w700, letterSpacing: -0.8,
-                )),
+                const Text(
+                  'Şifrenizi mi unuttunuz?',
+                  style: TextStyle(
+                    color: _ink,
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.8,
+                  ),
+                ),
                 const SizedBox(height: 6),
                 Text(
-                  _codeSent ? 'SMS kodunu ve yeni şifreni gir.' : 'Hesabına bağlı telefon numaranı gir.',
+                  _codeSent
+                      ? 'SMS kodunu ve yeni şifreni gir.'
+                      : 'Hesabına bağlı telefon numaranı gir.',
                   style: const TextStyle(color: _muted, fontSize: 14),
                 ),
                 const SizedBox(height: 24),
@@ -4374,8 +4146,14 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
                     keyboardType: TextInputType.phone,
                     decoration: InputDecoration(
                       hintText: '+90 5xx xxx xx xx',
-                      prefixIcon: const Icon(Icons.phone_outlined, color: _muted, size: 20),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                      prefixIcon: const Icon(
+                        Icons.phone_outlined,
+                        color: _muted,
+                        size: 20,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
                   ),
                 if (_codeSent) ...[
@@ -4384,7 +4162,9 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       hintText: 'SMS kodu',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -4393,7 +4173,9 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
                     obscureText: true,
                     decoration: InputDecoration(
                       hintText: 'Yeni şifre',
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
                     ),
                   ),
                 ],
@@ -4403,30 +4185,65 @@ class _PasswordResetPageState extends State<PasswordResetPage> {
                     backgroundColor: const Color(0xFF1E3A8A),
                     foregroundColor: Colors.white,
                     minimumSize: const Size.fromHeight(52),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
-                  onPressed: _sending ? null : (_codeSent ? _verifyCodeAndUpdatePassword : _sendCode),
-                  child: Stack(alignment: Alignment.center, children: [
-                    Text(_sending ? 'Bekle...' : _codeSent ? 'Şifreyi değiştir' : 'SMS kodu gönder'),
-                    Align(alignment: Alignment.centerRight, child: SvgPicture.asset('assets/auth/forward.svg', width: 16, height: 16)),
-                  ]),
+                  onPressed: _sending
+                      ? null
+                      : (_codeSent ? _verifyCodeAndUpdatePassword : _sendCode),
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      Text(
+                        _sending
+                            ? 'Bekle...'
+                            : _codeSent
+                            ? 'Şifreyi değiştir'
+                            : 'SMS kodu gönder',
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: SvgPicture.asset(
+                          'assets/auth/forward.svg',
+                          width: 16,
+                          height: 16,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
           const SizedBox(height: 18),
-          Center(child: OutlinedButton(
-            onPressed: () => Navigator.pop(context),
-            style: OutlinedButton.styleFrom(
-              side: const BorderSide(color: Color(0xFFCBD5E1)),
-              shape: const StadiumBorder(),
+          Center(
+            child: OutlinedButton(
+              onPressed: () => Navigator.pop(context),
+              style: OutlinedButton.styleFrom(
+                side: const BorderSide(color: Color(0xFFCBD5E1)),
+                shape: const StadiumBorder(),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SvgPicture.asset(
+                    'assets/auth/back.svg',
+                    width: 16,
+                    height: 16,
+                  ),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'Giriş ekranına dön',
+                    style: TextStyle(
+                      color: Color(0xFF1E3A8A),
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              SvgPicture.asset('assets/auth/back.svg', width: 16, height: 16),
-              const SizedBox(width: 8),
-              const Text('Giriş ekranına dön', style: TextStyle(color: Color(0xFF1E3A8A), fontWeight: FontWeight.w600)),
-            ]),
-          )),
+          ),
         ],
       ),
     ),
@@ -4525,92 +4342,58 @@ class _GithubConnectPageState extends State<GithubConnectPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFFF8FAFC),
-    appBar: AppBar(
-      backgroundColor: const Color(0xFFF8FAFC),
-      title: const Text(
-        'GitHub Projeni Bağla',
-        style: TextStyle(fontWeight: FontWeight.w800, color: Colors.black),
-      ),
-    ),
+    appBar: AppBar(title: const Text('GitHub Projeni Bağla')),
     body: ListView(
-      padding: const EdgeInsets.fromLTRB(24, 42, 24, 24),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
       children: [
-        Container(
-          height: 294,
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
-          decoration: BoxDecoration(
-            border: Border.all(color: const Color(0xFF909090)),
-            borderRadius: BorderRadius.circular(6),
-          ),
+        LabPanel(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: TextField(
-                  controller: _project,
-                  expands: true,
-                  maxLines: null,
-                  textAlignVertical: TextAlignVertical.top,
-                  decoration: const InputDecoration(
-                    hintText: 'Proje içeriğine başlayınız',
-                    border: InputBorder.none,
-                  ),
+              TextField(
+                controller: _project,
+                minLines: 6,
+                maxLines: 8,
+                decoration: const InputDecoration(
+                  hintText: 'Proje içeriğine başlayınız',
                 ),
               ),
-              Row(
-                children: [
-                  ChoiceChip(
-                    label: const Text('GitHub'),
-                    selected: _githubMode,
-                    onSelected: (_) => setState(() => _githubMode = true),
-                  ),
-                  const SizedBox(width: 10),
-                  ChoiceChip(
-                    label: const Text('Proje'),
-                    selected: !_githubMode,
-                    onSelected: (_) => setState(() => _githubMode = false),
-                  ),
+              const SizedBox(height: 12),
+              SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: true, label: Text('GitHub')),
+                  ButtonSegment(value: false, label: Text('Proje')),
                 ],
+                selected: {_githubMode},
+                onSelectionChanged: (value) =>
+                    setState(() => _githubMode = value.first),
               ),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: 34,
-                child: TextField(
-                  controller: _url,
-                  keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(
-                    hintText: 'https://github.com/kullanıcı/proje',
-                    contentPadding: EdgeInsets.symmetric(horizontal: 10),
-                    border: OutlineInputBorder(),
-                  ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _url,
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                decoration: const InputDecoration(
+                  hintText: 'https://github.com/',
+                  prefixIcon: Icon(Icons.link),
+                ),
+              ),
+              const SizedBox(height: 10),
+              FilledButton.icon(
+                onPressed: _connecting ? null : _connect,
+                icon: _connecting
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.code, size: 18),
+                label: Text(
+                  _githubMode ? 'GitHub ile devam et' : 'Projeyi ekle',
                 ),
               ),
             ],
-          ),
-        ),
-        const SizedBox(height: 24),
-        SizedBox(
-          height: 52,
-          child: OutlinedButton(
-            onPressed: _connecting ? null : _connect,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.black,
-              side: const BorderSide(color: Color(0xFF909090)),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
-              ),
-            ),
-            child: _connecting
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : Text(
-                    _githubMode ? 'GitHub ile devam et' : 'Projeyi ekle',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
           ),
         ),
       ],
@@ -4618,117 +4401,6 @@ class _GithubConnectPageState extends State<GithubConnectPage> {
   );
 }
 
-class _DetailSheet extends StatelessWidget {
-  const _DetailSheet({
-    required this.title,
-    required this.description,
-    this.tags,
-    this.repoUrl = '',
-    this.liveUrl = '',
-  });
-  final String title;
-  final String description;
-  final dynamic tags;
-  final String repoUrl;
-  final String liveUrl;
-
-  Future<void> _openLink(BuildContext context, String url) async {
-    try {
-      await const MethodChannel('buildlab/files')
-          .invokeMethod<bool>('openUrl', {'url': url});
-    } on PlatformException catch (error) {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(error.message ?? 'Bağlantı açılamadı.')),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(22, 18, 22, 28),
-      child: SingleChildScrollView(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.w700,
-                      color: _ink,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => Navigator.pop(context),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Text(
-              description.isEmpty ? 'Açıklama henüz eklenmemiş.' : description,
-              style: const TextStyle(color: _muted, height: 1.45),
-            ),
-            if (tags is List && (tags as List).isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 14),
-                child: Wrap(
-                  spacing: 7,
-                  children: [
-                    for (final tag in tags as List)
-                      Chip(label: Text(tag.toString())),
-                  ],
-                ),
-              ),
-            if (repoUrl.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: OutlinedButton.icon(
-                  onPressed: () => _openLink(context, repoUrl),
-                  icon: const Icon(Icons.open_in_new),
-                  label: const Text('GitHub deposu'),
-                ),
-              ),
-            if (liveUrl.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: OutlinedButton.icon(
-                  onPressed: () => _openLink(context, liveUrl),
-                  icon: const Icon(Icons.open_in_new),
-                  label: const Text('Canlı projeyi aç'),
-                ),
-              ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-Future<void> _showComments(BuildContext context, List<dynamic> comments) =>
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (_) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const ListTile(title: Text('Yorumlar')),
-            if (comments.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(20),
-                child: Text('Henüz yorum yok.'),
-              ),
-          ],
-        ),
-      ),
-    );
 void _showInfo(BuildContext context, String message) => showDialog<void>(
   context: context,
   builder: (_) => AlertDialog(
@@ -4759,19 +4431,3 @@ String _timeAgo(dynamic value) {
 
 String _postId(_Json post, int index) =>
     _string(post['_id'] ?? post['id'], 'post-$index');
-
-const _sampleProjects = <_Json>[
-  {
-    'title': 'StudyBuddy · Öğrenci çalışma uygulaması',
-    'description':
-        'Flutter ve Firebase ile geliştirilen ortak çalışma uygulaması.',
-    'techStack': ['Flutter', 'Firebase'],
-    'repoUrl': 'https://github.com/',
-  },
-  {
-    'title': 'Mini API · REST API örnek projesi',
-    'description': 'Java ve Spring Boot ile basit görev yönetim servisi.',
-    'techStack': ['Java', 'Spring Boot'],
-    'repoUrl': 'https://github.com/',
-  },
-];

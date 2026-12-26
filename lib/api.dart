@@ -41,14 +41,57 @@ class KariyerApi {
   static Future<List<Map<String, dynamic>>> records(
     String path, {
     Duration timeout = const Duration(seconds: 15),
+    String? idToken,
   }) async {
-    final response = await _request('GET', path, timeout: timeout);
+    final response = await _request(
+      'GET',
+      path,
+      timeout: timeout,
+      idToken: idToken,
+    );
     if (response is! List) {
       throw const KariyerApiException(
         'Sunucu listeyi beklenen biçimde döndürmedi.',
       );
     }
     return response.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  static Future<List<Map<String, dynamic>>> blockedUsers({
+    required String idToken,
+  }) => records('/api/users/me/blocked', idToken: idToken);
+
+  static Future<void> setBlocked({
+    required String idToken,
+    required String userId,
+    required bool blocked,
+  }) async {
+    await _request(
+      'POST',
+      '/api/users/${Uri.encodeComponent(userId)}/block',
+      idToken: idToken,
+      body: {'blocked': blocked},
+    );
+  }
+
+  static Future<void> report({
+    required String idToken,
+    String? userId,
+    String? postId,
+    required String reason,
+    String detail = '',
+  }) async {
+    await _request(
+      'POST',
+      '/api/reports',
+      idToken: idToken,
+      body: {
+        'userId': userId,
+        'postId': postId,
+        'reason': reason,
+        'detail': detail,
+      },
+    );
   }
 
   static Future<List<Map<String, dynamic>>> notifications({
@@ -65,6 +108,10 @@ class KariyerApi {
       );
     }
     return response.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  static Future<void> readNotifications({required String idToken}) async {
+    await _request('PATCH', '/api/notifications/read', idToken: idToken);
   }
 
   static Future<List<Map<String, dynamic>>> myPosts({
@@ -107,8 +154,14 @@ class KariyerApi {
     return response.whereType<Map<String, dynamic>>().toList(growable: false);
   }
 
-  static Future<Map<String, dynamic>> mySocial({required String idToken}) async {
-    final response = await _request('GET', '/api/users/me/social', idToken: idToken);
+  static Future<Map<String, dynamic>> mySocial({
+    required String idToken,
+  }) async {
+    final response = await _request(
+      'GET',
+      '/api/users/me/social',
+      idToken: idToken,
+    );
     if (response is! Map<String, dynamic>) {
       throw const KariyerApiException('Takip bilgileri alınamadı.');
     }
@@ -127,6 +180,57 @@ class KariyerApi {
     if (response is! Map<String, dynamic>)
       throw const KariyerApiException('Profil alınamadı.');
     return response;
+  }
+
+  static Future<Map<String, dynamic>> updateProfile({
+    required String idToken,
+    required Map<String, dynamic> profile,
+  }) async {
+    final response = await _request(
+      'PATCH',
+      '/api/users/me/profile',
+      idToken: idToken,
+      body: profile,
+    );
+    if (response is! Map<String, dynamic>) {
+      throw const KariyerApiException('Profil kaydedilemedi.');
+    }
+    return response;
+  }
+
+  static Future<void> deleteAccount({required String idToken}) async {
+    await _request(
+      'DELETE',
+      '/api/users/me',
+      idToken: idToken,
+      body: {'confirm': 'DELETE'},
+    );
+  }
+
+  static Future<Map<String, dynamic>> projectDetail(String id) async {
+    final result = await _request(
+      'GET',
+      '/api/projects/${Uri.encodeComponent(id)}/detail',
+    );
+    if (result is! Map<String, dynamic>)
+      throw const KariyerApiException('Proje alınamadı.');
+    return result;
+  }
+
+  static Future<Map<String, dynamic>> projectAction({
+    required String idToken,
+    required String id,
+    String? comment,
+  }) async {
+    final result = await _request(
+      'POST',
+      '/api/projects/${Uri.encodeComponent(id)}/${comment == null ? 'like' : 'comments'}',
+      idToken: idToken,
+      body: {if (comment != null) 'text': comment},
+    );
+    if (result is! Map<String, dynamic>)
+      throw const KariyerApiException('İşlem tamamlanamadı.');
+    return result;
   }
 
   static Future<Map<String, dynamic>> toggleFollow({
