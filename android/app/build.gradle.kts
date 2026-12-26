@@ -14,6 +14,10 @@ val hasReleaseSigning = releaseStorePath.isNotBlank() &&
     releaseKeyAlias.isNotBlank() &&
     releaseKeyPassword.isNotBlank()
 
+if (System.getenv("REQUIRE_RELEASE_SIGNING") == "true" && !hasReleaseSigning) {
+    throw GradleException("Play release signing credentials are required.")
+}
+
 android {
     namespace = "com.example.kariyer_app"
     compileSdk = flutter.compileSdkVersion
