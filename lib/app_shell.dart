@@ -125,11 +125,9 @@ class _AppShellState extends State<AppShell> {
         body: SafeArea(
           child: IndexedStack(index: _tab, children: pages),
         ),
-        floatingActionButton: _tab == 0
+          floatingActionButton: _tab == 0
             ? FloatingActionButton(
                 onPressed: _compose,
-                backgroundColor: _blue,
-                foregroundColor: Colors.white,
                 child: const Icon(Icons.add),
               )
             : null,
