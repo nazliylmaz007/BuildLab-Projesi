@@ -3,7 +3,11 @@ require("dotenv").config();
 const bcrypt = require("bcryptjs");
 const cors = require("cors");
 const express = require("express");
+const fs = require("node:fs");
+const path = require("node:path");
 const https = require("node:https");
+const multer = require("multer");
+const { randomUUID } = require("node:crypto");
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const auth = require("./middleware/auth");
@@ -19,10 +23,101 @@ const User = require("./models/User");
 const app = express();
 
 app.use(cors());
-app.use(express.json({ limit: "64kb" }));
+app.use(express.json({ limit: "8mb" }));
+
+const avatarUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 3 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, callback) => {
+    callback(null, ["image/jpeg", "image/png", "image/webp"].includes(file.mimetype));
+  },
+});
+
+const avatarDirectory = path.join(__dirname, "uploads", "avatars");
+app.use("/uploads/avatars", express.static(avatarDirectory, {
+  dotfiles: "deny",
+  index: false,
+  setHeaders: (response) => response.setHeader("X-Content-Type-Options", "nosniff"),
+}));
 
 function isNonEmptyString(value, maxLength) {
   return typeof value === "string" && value.trim().length > 0 && value.trim().length <= maxLength;
+}
+
+function parseAttachments(value) {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 5) return null;
+
+  const supportedTypes = {
+    pdf: "application/pdf",
+    zip: "application/zip",
+    dart: "text/x-dart",
+    js: "text/javascript",
+    ts: "text/typescript",
+    py: "text/x-python",
+    java: "text/x-java-source",
+    html: "text/html",
+    css: "text/css",
+    txt: "text/plain",
+    md: "text/markdown",
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    webp: "image/webp",
+  };
+  const result = [];
+  let totalBytes = 0;
+  for (const item of value) {
+    if (
+      !item ||
+      typeof item.name !== "string" ||
+      item.name.length > 160 ||
+      path.basename(item.name) !== item.name ||
+      typeof item.mimeType !== "string" ||
+      typeof item.dataBase64 !== "string" ||
+      !/^[A-Za-z0-9+/]+={0,2}$/.test(item.dataBase64)
+    ) {
+      return null;
+    }
+
+    const extension = path.extname(item.name).slice(1).toLowerCase();
+    if (supportedTypes[extension] !== item.mimeType) return null;
+    const bytes = Buffer.from(item.dataBase64, "base64");
+    if (
+      bytes.length === 0 ||
+      bytes.length > 1024 * 1024 ||
+      bytes.toString("base64") !== item.dataBase64
+    ) {
+      return null;
+    }
+    totalBytes += bytes.length;
+    if (totalBytes > 5 * 1024 * 1024) return null;
+
+    if (
+      (item.mimeType === "application/pdf" &&
+        bytes.subarray(0, 5).toString() !== "%PDF-") ||
+      (item.mimeType === "application/zip" &&
+        bytes.subarray(0, 2).toString("hex") !== "504b") ||
+      (item.mimeType === "image/png" &&
+        bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") ||
+      (item.mimeType === "image/jpeg" &&
+        bytes.subarray(0, 3).toString("hex") !== "ffd8ff") ||
+      (item.mimeType === "image/webp" &&
+        (bytes.subarray(0, 4).toString() !== "RIFF" ||
+          bytes.subarray(8, 12).toString() !== "WEBP"))
+    ) {
+      return null;
+    }
+
+    if (item.mimeType.startsWith("text/") && bytes.includes(0)) return null;
+    result.push({
+      name: item.name,
+      mimeType: item.mimeType,
+      size: bytes.length,
+      dataBase64: item.dataBase64,
+    });
+  }
+  return result;
 }
 
 function publicUser(user) {
@@ -697,6 +792,77 @@ app.delete("/api/settings/account", requireUser, async (req, res, next) => {
   }
 });
 
+app.post(
+  "/api/users/me/avatar",
+  requireUser,
+  avatarUpload.single("avatar"),
+  async (req, res, next) => {
+    const file = req.file;
+    if (!file) {
+      return res.status(400).json({
+        message: "JPEG, PNG veya WebP profil fotoğrafı seçin.",
+      });
+    }
+
+    const signatures = {
+      "image/jpeg": file.buffer.subarray(0, 3).toString("hex") === "ffd8ff",
+      "image/png": file.buffer.subarray(0, 8).toString("hex") ===
+        "89504e470d0a1a0a",
+      "image/webp": file.buffer.subarray(0, 4).toString() === "RIFF" &&
+        file.buffer.subarray(8, 12).toString() === "WEBP",
+    };
+    if (!signatures[file.mimetype]) {
+      return res.status(400).json({ message: "Seçilen dosya geçerli bir görsel değil." });
+    }
+
+    const extensions = {
+      "image/jpeg": ".jpg",
+      "image/png": ".png",
+      "image/webp": ".webp",
+    };
+    const filename = `${randomUUID()}${extensions[file.mimetype]}`;
+    const destination = path.join(avatarDirectory, filename);
+    let avatarSaved = false;
+    try {
+      await fs.promises.mkdir(avatarDirectory, { recursive: true });
+      await fs.promises.writeFile(destination, file.buffer, { flag: "wx" });
+      const user = await User.findByIdAndUpdate(
+        req.userId,
+        { avatarUrl: `/uploads/avatars/${filename}` },
+        { new: true, select: "-password" },
+      );
+      if (!user) {
+        await fs.promises.unlink(destination);
+        return res.status(404).json({ message: "Kullanıcı bulunamadı." });
+      }
+      avatarSaved = true;
+
+      const previousAvatar = req.buildlabUser.avatarUrl;
+      if (typeof previousAvatar === "string" &&
+          previousAvatar.startsWith("/uploads/avatars/")) {
+        const oldPath = path.join(avatarDirectory, path.basename(previousAvatar));
+        if (oldPath !== destination) {
+          await fs.promises.unlink(oldPath).catch((error) => {
+            if (error.code !== "ENOENT") {
+              console.error("Eski profil fotoğrafı temizlenemedi:", error);
+            }
+          });
+        }
+      }
+      return res.json(publicUser(user));
+    } catch (error) {
+      if (!avatarSaved) {
+        await fs.promises.unlink(destination).catch((cleanupError) => {
+          if (cleanupError.code !== "ENOENT") {
+            console.error("Yüklenen profil fotoğrafı temizlenemedi:", cleanupError);
+          }
+        });
+      }
+      return next(error);
+    }
+  },
+);
+
 app.put("/api/users/profile", requireUser, async (req, res, next) => {
   const body = req.body || {};
   const updates = {};
@@ -1092,12 +1258,14 @@ app.post("/api/posts", requireUser, async (req, res, next) => {
   const content = typeof req.body?.content === "string" ? req.body.content.trim() : "";
   const tags = req.body?.tags ?? [];
   const visibility = req.body?.visibility ?? "public";
+  const attachments = parseAttachments(req.body?.attachments);
   if (
     !isNonEmptyString(content, 3000) ||
     !Array.isArray(tags) ||
     tags.length > 10 ||
     tags.some((tag) => !isNonEmptyString(tag, 40)) ||
-    !["public", "followers", "private"].includes(visibility)
+    !["public", "followers", "private"].includes(visibility) ||
+    attachments === null
   ) {
     return res.status(400).json({ message: "Gönderi içeriğini ve etiketleri kontrol edin." });
   }
@@ -1107,6 +1275,7 @@ app.post("/api/posts", requireUser, async (req, res, next) => {
       content,
       visibility,
       tags: tags.map((tag) => tag.trim().replace(/^#/, "")),
+      attachments,
     });
     await post.populate("author", "fullName username title avatarUrl");
     return res.status(201).json(post);
@@ -1300,13 +1469,15 @@ app.post("/api/projects/:id/comments", requireUser, async (req, res, next) => {
 app.post("/api/projects", requireUser, async (req, res, next) => {
   const { title, description } = req.body || {};
   const techStack = req.body?.techStack ?? [];
+  const attachments = parseAttachments(req.body?.attachments);
   const repoUrl = typeof req.body?.repoUrl === "string" ? req.body.repoUrl.trim() : "";
   if (
     !isNonEmptyString(title, 100) ||
     !isNonEmptyString(description, 2000) ||
     !Array.isArray(techStack) ||
     techStack.length > 15 ||
-    techStack.some((skill) => !isNonEmptyString(skill, 40))
+    techStack.some((skill) => !isNonEmptyString(skill, 40)) ||
+    attachments === null
   ) {
     return res.status(400).json({ message: "Proje bilgilerini kontrol edin." });
   }
@@ -1328,6 +1499,7 @@ app.post("/api/projects", requireUser, async (req, res, next) => {
       description: description.trim(),
       repoUrl,
       techStack: techStack.map((skill) => skill.trim()),
+      attachments,
     });
     await project.populate("owner", "fullName username title avatarUrl");
     return res.status(201).json(project);

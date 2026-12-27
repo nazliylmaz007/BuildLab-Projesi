@@ -6,11 +6,63 @@ import 'api.dart';
 import 'app_theme.dart';
 import 'bildirim_servisi.dart';
 import 'giris_screen.dart';
+import 'medya_secici.dart';
 import 'moderasyon_screen.dart';
 import 'profil_screen.dart';
 
-class AyarlarScreen extends StatelessWidget {
+class AyarlarScreen extends StatefulWidget {
   const AyarlarScreen({super.key});
+
+  @override
+  State<AyarlarScreen> createState() => _AyarlarScreenState();
+}
+
+class _AyarlarScreenState extends State<AyarlarScreen> {
+  Map<String, dynamic> _user = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _loadUser();
+  }
+
+  Future<void> _loadUser() async {
+    try {
+      final user = await KariyerApi.currentUser();
+      if (mounted) setState(() => _user = user);
+    } on KariyerApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+  }
+
+  Future<void> _selectAvatar() async {
+    final choice = await showMediaPickerSheet(context, includeFiles: false);
+    if (choice == null || !mounted) return;
+    final image = await pickMedia(context, choice);
+    if (image == null || !mounted) return;
+    if (image.path.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Seçilen fotoğraf açılamadı.')),
+      );
+      return;
+    }
+    try {
+      final user = await KariyerApi.uploadAvatar(
+        path: image.path,
+        fileName: image.name,
+      );
+      if (mounted) setState(() => _user = {..._user, ...user});
+    } on KariyerApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,6 +84,66 @@ class AyarlarScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          InkWell(
+            onTap: _selectAvatar,
+            borderRadius: BorderRadius.circular(14),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: AppColors.kartYuzey,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.yaziPasif),
+              ),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 24,
+                    backgroundColor: AppColors.anaRenk.withOpacity(0.12),
+                    foregroundImage: (_user['avatarUrl'] is String &&
+                            (_user['avatarUrl'] as String).isNotEmpty)
+                        ? NetworkImage(
+                            KariyerApi.mediaUrl(_user['avatarUrl'] as String),
+                          )
+                        : null,
+                    onForegroundImageError: (_, _) {},
+                    child: Text(
+                      (_user['fullName']?.toString().isNotEmpty ?? false)
+                          ? _user['fullName'].toString()[0].toUpperCase()
+                          : '?',
+                      style: TextStyle(
+                        color: AppColors.anaRenk,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _user['fullName']?.toString() ?? 'Profil fotoğrafı',
+                          style: TextStyle(
+                            color: AppColors.yaziAna,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          'Profil fotoğrafını değiştirmek için dokunun',
+                          style: TextStyle(
+                            color: AppColors.yaziIkincil,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.camera_alt_outlined, color: AppColors.yaziIkincil),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
           _heading('HESAP'),
           _card([
             _row(Icons.person_outline, 'Hesap Ayarları', () {

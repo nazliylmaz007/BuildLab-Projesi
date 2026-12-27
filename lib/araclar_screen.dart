@@ -1,8 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'app_theme.dart';
 import 'bildirim_servisi.dart';
+import 'medya_secici.dart';
 
 /// Bildirimler Ekranı
 class BildirimlerScreen extends StatefulWidget {
@@ -56,9 +59,8 @@ class _BildirimlerScreenState extends State<BildirimlerScreen> {
       });
     } on KariyerApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
       }
     }
   }
@@ -73,24 +75,21 @@ class _BildirimlerScreenState extends State<BildirimlerScreen> {
     return '${elapsed.inDays} gün';
   }
 
-  Widget _notificationTile(
-    BuildContext context,
-    Map<String, dynamic> item,
-  ) {
+  Widget _notificationTile(BuildContext context, Map<String, dynamic> item) {
     final sender = item['sender'];
     final senderMap = sender is Map<String, dynamic> ? sender : {};
     final name = senderMap['fullName']?.toString() ?? 'BuildLab';
     final read = item['isRead'] == true;
     return InkWell(
-      onTap: () => BildirimServisi.instance.openNotification(
-        item,
-        context: context,
-      ),
+      onTap: () =>
+          BildirimServisi.instance.openNotification(item, context: context),
       borderRadius: BorderRadius.circular(12),
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
-          color: read ? AppColors.kartYuzey : AppColors.anaRenk.withOpacity(0.08),
+          color: read
+              ? AppColors.kartYuzey
+              : AppColors.anaRenk.withOpacity(0.08),
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: AppColors.yaziPasif),
         ),
@@ -117,7 +116,10 @@ class _BildirimlerScreenState extends State<BildirimlerScreen> {
                   ),
                   Text(
                     _relativeTime(item['createdAt']),
-                    style: TextStyle(color: AppColors.yaziIkincil, fontSize: 11),
+                    style: TextStyle(
+                      color: AppColors.yaziIkincil,
+                      fontSize: 11,
+                    ),
                   ),
                 ],
               ),
@@ -135,8 +137,8 @@ class _BildirimlerScreenState extends State<BildirimlerScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.arkaPlan,
         elevation: 0,
-        iconTheme:  IconThemeData(color: AppColors.yaziAna),
-        title:  Text(
+        iconTheme: IconThemeData(color: AppColors.yaziAna),
+        title: Text(
           'Bildirimler',
           style: TextStyle(
             color: AppColors.yaziAna,
@@ -146,8 +148,10 @@ class _BildirimlerScreenState extends State<BildirimlerScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: _isLoading || _notifications.isEmpty ? null : _markAllRead,
-            child:  Text(
+            onPressed: _isLoading || _notifications.isEmpty
+                ? null
+                : _markAllRead,
+            child: Text(
               'Tümünü okundu işaretle',
               style: TextStyle(color: AppColors.anaRenk, fontSize: 12),
             ),
@@ -218,10 +222,13 @@ class _KodYazmaAlaniScreenState extends State<KodYazmaAlaniScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.arkaPlan,
         elevation: 0,
-        iconTheme:  IconThemeData(color: AppColors.yaziAna),
-        title:  Text(
+        iconTheme: IconThemeData(color: AppColors.yaziAna),
+        title: Text(
           'Kod Yazma Alanı',
-          style: TextStyle(color: AppColors.yaziAna, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            color: AppColors.yaziAna,
+            fontWeight: FontWeight.bold,
+          ),
         ),
         actions: [
           Padding(
@@ -250,7 +257,7 @@ class _KodYazmaAlaniScreenState extends State<KodYazmaAlaniScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-             Text(
+            Text(
               'Main.java',
               style: TextStyle(
                 color: AppColors.anaRenk,
@@ -265,7 +272,7 @@ class _KodYazmaAlaniScreenState extends State<KodYazmaAlaniScreen> {
                 maxLines: null,
                 expands: true,
                 textAlignVertical: TextAlignVertical.top,
-                style:  TextStyle(
+                style: TextStyle(
                   fontFamily: 'monospace',
                   fontSize: 13,
                   color: AppColors.yaziAna,
@@ -275,17 +282,17 @@ class _KodYazmaAlaniScreenState extends State<KodYazmaAlaniScreen> {
                   fillColor: AppColors.kartYuzey,
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide:  BorderSide(color: AppColors.yaziPasif),
+                    borderSide: BorderSide(color: AppColors.yaziPasif),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(12),
-                    borderSide:  BorderSide(color: AppColors.yaziPasif),
+                    borderSide: BorderSide(color: AppColors.yaziPasif),
                   ),
                 ),
               ),
             ),
             const SizedBox(height: 14),
-             Text(
+            Text(
               'Çıktı / Konsol',
               style: TextStyle(
                 color: AppColors.yaziAna,
@@ -304,7 +311,7 @@ class _KodYazmaAlaniScreenState extends State<KodYazmaAlaniScreen> {
               ),
               child: Text(
                 _cikti,
-                style:  TextStyle(
+                style: TextStyle(
                   fontFamily: 'monospace',
                   color: AppColors.yaziIkincil,
                   fontSize: 12.5,
@@ -333,6 +340,7 @@ class _GitHubBaglaScreenState extends State<GitHubBaglaScreen> {
   final _techStackController = TextEditingController();
   String _mode = 'GitHub';
   bool _isSaving = false;
+  final List<SelectedMedia> _attachments = [];
 
   @override
   void dispose() {
@@ -349,7 +357,9 @@ class _GitHubBaglaScreenState extends State<GitHubBaglaScreen> {
     final repoUrl = _urlController.text.trim();
     if (title.isEmpty || description.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Proje başlığı ve açıklaması gereklidir.')),
+        const SnackBar(
+          content: Text('Proje başlığı ve açıklaması gereklidir.'),
+        ),
       );
       return;
     }
@@ -370,16 +380,37 @@ class _GitHubBaglaScreenState extends State<GitHubBaglaScreen> {
             .map((skill) => skill.trim())
             .where((skill) => skill.isNotEmpty)
             .toList(),
+        attachments: _attachments
+            .map(
+              (file) => {
+                'name': file.name,
+                'mimeType': file.mimeType,
+                'dataBase64': base64Encode(file.bytes),
+              },
+            )
+            .toList(),
       );
       if (mounted) Navigator.pop(context, true);
     } on KariyerApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
       }
     } finally {
       if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+  Future<void> _selectMedia(MediaChoice choice) async {
+    if (_attachments.length >= 5) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('En fazla 5 dosya ekleyebilirsiniz.')),
+      );
+      return;
+    }
+    final selected = await pickMedia(context, choice);
+    if (selected != null && mounted) {
+      setState(() => _attachments.add(selected));
     }
   }
 
@@ -390,10 +421,13 @@ class _GitHubBaglaScreenState extends State<GitHubBaglaScreen> {
       appBar: AppBar(
         backgroundColor: AppColors.arkaPlan,
         elevation: 0,
-        iconTheme:  IconThemeData(color: AppColors.yaziAna),
-        title:  Text(
+        iconTheme: IconThemeData(color: AppColors.yaziAna),
+        title: Text(
           'GitHub Projeni Bağla',
-          style: TextStyle(color: AppColors.yaziAna, fontWeight: FontWeight.bold),
+          style: TextStyle(
+            color: AppColors.yaziAna,
+            fontWeight: FontWeight.bold,
+          ),
         ),
       ),
       body: ListView(
@@ -416,16 +450,16 @@ class _GitHubBaglaScreenState extends State<GitHubBaglaScreen> {
             maxLines: 4,
             decoration: InputDecoration(
               hintText: 'Proje içeriğine başlayınız...',
-              hintStyle:  TextStyle(color: AppColors.yaziIkincil),
+              hintStyle: TextStyle(color: AppColors.yaziIkincil),
               filled: true,
               fillColor: AppColors.kartYuzey,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide:  BorderSide(color: AppColors.yaziPasif),
+                borderSide: BorderSide(color: AppColors.yaziPasif),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide:  BorderSide(color: AppColors.yaziPasif),
+                borderSide: BorderSide(color: AppColors.yaziPasif),
               ),
             ),
           ),
@@ -442,6 +476,39 @@ class _GitHubBaglaScreenState extends State<GitHubBaglaScreen> {
             ),
           ),
           const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton.icon(
+                onPressed: () => _selectMedia(MediaChoice.gallery),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('Galeriden Fotoğraf Seç'),
+              ),
+              TextButton.icon(
+                onPressed: () => _selectMedia(MediaChoice.camera),
+                icon: const Icon(Icons.camera_alt_outlined),
+                label: const Text('Kameradan Çek'),
+              ),
+              TextButton.icon(
+                onPressed: () => _selectMedia(MediaChoice.files),
+                icon: const Icon(Icons.attach_file),
+                label: const Text('Dosyalardan Seç'),
+              ),
+            ],
+          ),
+          if (_attachments.isNotEmpty)
+            Wrap(
+              spacing: 6,
+              children: [
+                for (var index = 0; index < _attachments.length; index++)
+                  InputChip(
+                    label: Text(_attachments[index].name),
+                    onDeleted: () =>
+                        setState(() => _attachments.removeAt(index)),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 12),
           SegmentedButton<String>(
             segments: const [
               ButtonSegment(value: 'GitHub', label: Text('GitHub')),
@@ -455,16 +522,16 @@ class _GitHubBaglaScreenState extends State<GitHubBaglaScreen> {
             controller: _urlController,
             decoration: InputDecoration(
               hintText: 'https://github.com/kullanici/depo',
-              prefixIcon:  Icon(Icons.link, color: AppColors.yaziIkincil),
+              prefixIcon: Icon(Icons.link, color: AppColors.yaziIkincil),
               filled: true,
               fillColor: AppColors.kartYuzey,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide:  BorderSide(color: AppColors.yaziPasif),
+                borderSide: BorderSide(color: AppColors.yaziPasif),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(12),
-                borderSide:  BorderSide(color: AppColors.yaziPasif),
+                borderSide: BorderSide(color: AppColors.yaziPasif),
               ),
             ),
           ),

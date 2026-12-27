@@ -125,6 +125,61 @@ class KariyerApi {
     );
   }
 
+  static Future<Map<String, dynamic>> uploadAvatar({
+    required String path,
+    required String fileName,
+  }) async {
+    final token = await _readToken();
+    if (token == null) {
+      throw const KariyerApiException('Devam etmek için önce giriş yapın.');
+    }
+
+    late final http.Response response;
+    try {
+      final request = http.MultipartRequest(
+        'POST',
+        _endpoint('/api/users/me/avatar'),
+      )
+        ..headers['Authorization'] = 'Bearer $token'
+        ..files.add(await http.MultipartFile.fromPath(
+          'avatar',
+          path,
+          filename: fileName,
+        ));
+      final streamed = await _client
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      response = await http.Response.fromStream(streamed);
+    } on TimeoutException {
+      throw const KariyerApiException('Fotoğraf yüklemesi zaman aşımına uğradı.');
+    } on http.ClientException {
+      throw const KariyerApiException('Fotoğraf sunucuya yüklenemedi.');
+    }
+
+    dynamic decoded;
+    if (response.body.isNotEmpty) {
+      try {
+        decoded = jsonDecode(response.body);
+      } on FormatException {
+        throw const KariyerApiException('Sunucu geçersiz bir yanıt döndürdü.');
+      }
+    }
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw KariyerApiException(
+        decoded is Map<String, dynamic>
+            ? decoded['message']?.toString() ?? 'Fotoğraf yüklenemedi.'
+            : 'Fotoğraf yüklenemedi.',
+      );
+    }
+    return _asMap(decoded);
+  }
+
+  static String mediaUrl(String value) {
+    final uri = Uri.tryParse(value);
+    if (uri != null && uri.hasScheme) return value;
+    return _endpoint(value).toString();
+  }
+
   static Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
@@ -222,13 +277,19 @@ class KariyerApi {
     required String content,
     String visibility = 'public',
     List<String> tags = const [],
+    List<Map<String, dynamic>> attachments = const [],
   }) async {
     return _asMap(
       await _request(
         'POST',
         '/api/posts',
         authenticated: true,
-        body: {'content': content, 'visibility': visibility, 'tags': tags},
+        body: {
+          'content': content,
+          'visibility': visibility,
+          'tags': tags,
+          'attachments': attachments,
+        },
       ),
     );
   }
@@ -311,6 +372,7 @@ class KariyerApi {
     required String description,
     required String repoUrl,
     List<String> techStack = const [],
+    List<Map<String, dynamic>> attachments = const [],
   }) async {
     return _asMap(
       await _request(
@@ -322,6 +384,7 @@ class KariyerApi {
           'description': description,
           'repoUrl': repoUrl,
           'techStack': techStack,
+          'attachments': attachments,
         },
       ),
     );
@@ -455,6 +518,7 @@ class KariyerApi {
         'API adresi yapılandırılmamış. Uygulamayı API_BASE_URL ile derleyin.',
       );
     }
+
     final localHosts = {'localhost', '127.0.0.1', '10.0.2.2'};
     final isLocalHttp =
         baseUrl.scheme == 'http' && localHosts.contains(baseUrl.host);

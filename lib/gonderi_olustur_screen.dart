@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import 'api.dart';
 import 'app_theme.dart';
+import 'medya_secici.dart';
 
 class GonderiOlusturScreen extends StatefulWidget {
   const GonderiOlusturScreen({super.key});
@@ -14,6 +17,7 @@ class _GonderiOlusturScreenState extends State<GonderiOlusturScreen> {
   final _icerikController = TextEditingController();
   String _gorunurluk = 'Herkes';
   bool _isSubmitting = false;
+  final List<SelectedMedia> _attachments = [];
 
   @override
   void dispose() {
@@ -21,10 +25,16 @@ class _GonderiOlusturScreenState extends State<GonderiOlusturScreen> {
     super.dispose();
   }
 
-  void _medyaSecimiYok() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Medya seçimi henüz bu önizlemeye bağlı değil.')),
-    );
+  Future<void> _selectMedia(MediaChoice choice) async {
+    if (_attachments.length >= 5) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('En fazla 5 dosya ekleyebilirsiniz.')),
+      );
+      return;
+    }
+    final selected = await pickMedia(context, choice);
+    if (selected == null || !mounted) return;
+    setState(() => _attachments.add(selected));
   }
 
   Future<void> _gonder() async {
@@ -44,6 +54,15 @@ class _GonderiOlusturScreenState extends State<GonderiOlusturScreen> {
           'Yalnızca ben' => 'private',
           _ => 'public',
         },
+        attachments: _attachments
+            .map(
+              (file) => {
+                'name': file.name,
+                'mimeType': file.mimeType,
+                'dataBase64': base64Encode(file.bytes),
+              },
+            )
+            .toList(),
       );
       if (!mounted) return;
       Navigator.pop(context, true);
@@ -118,7 +137,8 @@ class _GonderiOlusturScreenState extends State<GonderiOlusturScreen> {
                       const SizedBox(width: 8),
                       PopupMenuButton<String>(
                         initialValue: _gorunurluk,
-                        onSelected: (value) => setState(() => _gorunurluk = value),
+                        onSelected: (value) =>
+                            setState(() => _gorunurluk = value),
                         itemBuilder: (_) => const [
                           PopupMenuItem(value: 'Herkes', child: Text('Herkes')),
                           PopupMenuItem(
@@ -145,13 +165,13 @@ class _GonderiOlusturScreenState extends State<GonderiOlusturScreen> {
                                 _gorunurluk == 'Herkes'
                                     ? 'Kimler Görebilir?'
                                     : _gorunurluk,
-                                style:  TextStyle(
+                                style: TextStyle(
                                   color: AppColors.yaziIkincil,
                                   fontSize: 12,
                                 ),
                               ),
                               const SizedBox(width: 6),
-                               Icon(
+                              Icon(
                                 Icons.keyboard_arrow_down,
                                 size: 16,
                                 color: AppColors.yaziIkincil,
@@ -163,6 +183,27 @@ class _GonderiOlusturScreenState extends State<GonderiOlusturScreen> {
                     ],
                   ),
                   const Divider(height: 24),
+                  if (_attachments.isNotEmpty)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [
+                          for (var index = 0;
+                              index < _attachments.length;
+                              index++)
+                            InputChip(
+                              label: Text(
+                                _attachments[index].name,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              onDeleted: () =>
+                                  setState(() => _attachments.removeAt(index)),
+                            ),
+                        ],
+                      ),
+                    ),
                   Expanded(
                     child: TextField(
                       controller: _icerikController,
@@ -196,22 +237,22 @@ class _GonderiOlusturScreenState extends State<GonderiOlusturScreen> {
                   _MediaAction(
                     icon: Icons.image_outlined,
                     label: 'Fotoğraf',
-                    onPressed: _medyaSecimiYok,
+                    onPressed: () => _selectMedia(MediaChoice.gallery),
                   ),
                   _MediaAction(
                     icon: Icons.camera_alt_outlined,
                     label: 'Kamera',
-                    onPressed: _medyaSecimiYok,
+                    onPressed: () => _selectMedia(MediaChoice.camera),
                   ),
                   _MediaAction(
-                    icon: Icons.bar_chart_outlined,
-                    label: 'Anket',
-                    onPressed: _medyaSecimiYok,
+                    icon: Icons.attach_file,
+                    label: 'Dosyalardan Seç',
+                    onPressed: () => _selectMedia(MediaChoice.files),
                   ),
                   const Spacer(),
                   IconButton(
                     tooltip: 'Bağlantı ekle',
-                    onPressed: _medyaSecimiYok,
+                    onPressed: () => _selectMedia(MediaChoice.files),
                     icon:  Icon(Icons.link, color: AppColors.anaRenk),
                   ),
                 ],

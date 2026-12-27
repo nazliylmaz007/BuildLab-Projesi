@@ -25,6 +25,12 @@ const postSchema = new mongoose.Schema(
       type: String,
       default: ""
     },
+    attachments: [{
+      name: { type: String, required: true },
+      mimeType: { type: String, required: true },
+      size: { type: Number, required: true },
+      dataBase64: { type: String, required: true }
+    }],
     tags: {
       type: [String],
       default: []

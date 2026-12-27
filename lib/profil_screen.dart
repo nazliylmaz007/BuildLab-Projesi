@@ -4,6 +4,7 @@ import 'api.dart';
 import 'app_theme.dart';
 import 'ayarlar_screen.dart';
 import 'kullanici_profili_screen.dart';
+import 'medya_secici.dart';
 import 'moderasyon_screen.dart';
 
 class ProfilVerisi {
@@ -81,6 +82,31 @@ class _ProfilScreenState extends State<ProfilScreen> {
     }
   }
 
+  Future<void> _selectAvatar() async {
+    final choice = await showMediaPickerSheet(context, includeFiles: false);
+    if (choice == null || !mounted) return;
+    final image = await pickMedia(context, choice);
+    if (image == null || !mounted) return;
+    if (image.path.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Seçilen fotoğraf açılamadı.')),
+      );
+      return;
+    }
+    try {
+      final user = await KariyerApi.uploadAvatar(
+        path: image.path,
+        fileName: image.name,
+      );
+      if (mounted) setState(() => _user = {..._user, ...user});
+    } on KariyerApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final name = _user['fullName']?.toString() ?? '';
@@ -148,15 +174,27 @@ class _ProfilScreenState extends State<ProfilScreen> {
                   ),
                   child: Column(
                     children: [
-                      CircleAvatar(
-                        radius: 36,
-                        backgroundColor: AppColors.anaRenk.withOpacity(0.12),
-                        child: Text(
-                          initials,
-                          style: TextStyle(
-                            color: AppColors.anaRenk,
-                            fontSize: 22,
-                            fontWeight: FontWeight.bold,
+                      GestureDetector(
+                        onTap: _selectAvatar,
+                        child: CircleAvatar(
+                          radius: 36,
+                          backgroundColor: AppColors.anaRenk.withOpacity(0.12),
+                          foregroundImage: (_user['avatarUrl'] is String &&
+                                  (_user['avatarUrl'] as String).isNotEmpty)
+                              ? NetworkImage(
+                                  KariyerApi.mediaUrl(
+                                    _user['avatarUrl'] as String,
+                                  ),
+                                )
+                              : null,
+                          onForegroundImageError: (_, _) {},
+                          child: Text(
+                            initials,
+                            style: TextStyle(
+                              color: AppColors.anaRenk,
+                              fontSize: 22,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                       ),
@@ -491,6 +529,7 @@ class _ProfilDuzenleScreenState extends State<ProfilDuzenleScreen> {
   final _skillsController = TextEditingController();
   bool _isLoading = false;
   bool _isSaving = false;
+  String? _avatarUrl;
 
   @override
   void initState() {
@@ -504,6 +543,7 @@ class _ProfilDuzenleScreenState extends State<ProfilDuzenleScreen> {
       final user = await KariyerApi.currentUser();
       if (!mounted) return;
       _adController.text = user['fullName']?.toString() ?? '';
+      _avatarUrl = user['avatarUrl']?.toString();
       _unvanController.text = user['title']?.toString() ?? '';
       _hakkimdaController.text = user['bio']?.toString() ?? '';
       _githubController.text = user['githubUrl']?.toString() ?? '';
@@ -520,6 +560,34 @@ class _ProfilDuzenleScreenState extends State<ProfilDuzenleScreen> {
       }
     } finally {
       if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _selectAvatar() async {
+    final choice = await showMediaPickerSheet(context, includeFiles: false);
+    if (choice == null || !mounted) return;
+    final image = await pickMedia(context, choice);
+    if (image == null || !mounted) return;
+    if (image.path.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Seçilen fotoğraf açılamadı.')),
+      );
+      return;
+    }
+    setState(() => _isSaving = true);
+    try {
+      final user = await KariyerApi.uploadAvatar(
+        path: image.path,
+        fileName: image.name,
+      );
+      if (mounted) setState(() => _avatarUrl = user['avatarUrl']?.toString());
+    } on KariyerApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
@@ -591,47 +659,56 @@ class _ProfilDuzenleScreenState extends State<ProfilDuzenleScreen> {
           : ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.kartYuzey,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.yaziPasif),
-                  ),
-                  child: Row(
-                    children: [
-                      CircleAvatar(
-                        radius: 19,
-                        backgroundColor: Color(0xFFE0EAFE),
-                        child: Icon(Icons.person, color: AppColors.anaRenk),
-                      ),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Profil fotoğrafı',
-                              style: TextStyle(
-                                color: AppColors.yaziAna,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            Text(
-                              'Profil fotoğrafı seçin',
-                              style: TextStyle(
-                                color: AppColors.anaRenk,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ],
+                InkWell(
+                  onTap: _isSaving ? null : _selectAvatar,
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.kartYuzey,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.yaziPasif),
+                    ),
+                    child: Row(
+                      children: [
+                        CircleAvatar(
+                          radius: 19,
+                          backgroundColor: const Color(0xFFE0EAFE),
+                          foregroundImage: (_avatarUrl != null &&
+                                  _avatarUrl!.isNotEmpty)
+                              ? NetworkImage(KariyerApi.mediaUrl(_avatarUrl!))
+                              : null,
+                          onForegroundImageError: (_, _) {},
+                          child: Icon(Icons.person, color: AppColors.anaRenk),
                         ),
-                      ),
-                      Icon(
-                        Icons.camera_alt_outlined,
-                        color: AppColors.yaziIkincil,
-                      ),
-                    ],
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Profil fotoğrafı',
+                                style: TextStyle(
+                                  color: AppColors.yaziAna,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                'Profil fotoğrafı seçin',
+                                style: TextStyle(
+                                  color: AppColors.anaRenk,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          Icons.camera_alt_outlined,
+                          color: AppColors.yaziIkincil,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(height: 12),
