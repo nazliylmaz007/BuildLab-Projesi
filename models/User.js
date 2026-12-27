@@ -21,13 +21,31 @@ const userSchema = new mongoose.Schema(
     },
     password: {
       type: String,
-      required: true,
+      required: function () {
+        return !this.githubId && !this.googleId;
+      },
       minlength: 6
+    },
+    githubId: {
+      type: String,
+      unique: true,
+      sparse: true
+    },
+    googleId: {
+      type: String,
+      unique: true,
+      sparse: true
     },
     role: {
       type: String,
       enum: ["student", "developer", "mentor"],
       default: "developer"
+    },
+    title: {
+      type: String,
+      trim: true,
+      maxlength: 80,
+      default: ""
     },
     skills: {
       type: [String],
@@ -75,6 +93,10 @@ const userSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User"
     }],
+    blockedUsers: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User"
+    }],
     colorBlindMode: {
       type: String,
       enum: ["none", "protanopia", "deuteranopia", "tritanopia"],
@@ -112,6 +134,10 @@ const userSchema = new mongoose.Schema(
         default: true
       },
       labInvites: {
+        type: Boolean,
+        default: true
+      },
+      messages: {
         type: Boolean,
         default: true
       }

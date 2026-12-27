@@ -29,6 +29,11 @@ const postSchema = new mongoose.Schema(
       type: [String],
       default: []
     },
+    visibility: {
+      type: String,
+      enum: ["public", "followers", "private"],
+      default: "public"
+    },
     likes: [{
       type: mongoose.Schema.Types.ObjectId,
       ref: "User"

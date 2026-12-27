@@ -1,8 +1,21 @@
+import java.io.FileInputStream
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+val releaseKeyPropertiesFile = rootProject.file("key.properties")
+val releaseKeyProperties = Properties()
+if (releaseKeyPropertiesFile.exists()) {
+    FileInputStream(releaseKeyPropertiesFile).use { releaseKeyProperties.load(it) }
+}
+val configuredApplicationId = System.getenv("BUILDLAB_APPLICATION_ID")
+    ?.trim()
+    ?.takeIf { it.isNotEmpty() }
+    ?: "com.example.kariyer_app"
 
 android {
     namespace = "com.example.kariyer_app"
@@ -15,8 +28,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.kariyer_app"
+        applicationId = configuredApplicationId
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -29,12 +41,62 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            val storeFilePath = releaseKeyProperties.getProperty("storeFile")
+            if (!storeFilePath.isNullOrBlank()) {
+                storeFile = file(storeFilePath)
+                storePassword = releaseKeyProperties.getProperty("storePassword")
+                keyAlias = releaseKeyProperties.getProperty("keyAlias")
+                keyPassword = releaseKeyProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (releaseKeyPropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                null
+            }
         }
+    }
+}
+
+val verifyPlayReleaseConfig = tasks.register("verifyPlayReleaseConfig") {
+    doLast {
+        if (
+            configuredApplicationId == "com.example.kariyer_app" ||
+            configuredApplicationId == "com.kurulusunuz.buildlab" ||
+            !Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+                .matches(configuredApplicationId)
+        ) {
+            throw GradleException(
+                "Play Store için BUILDLAB_APPLICATION_ID ortam değişkeninde benzersiz paket adınızı tanımlayın."
+            )
+        }
+
+        val requiredProperties = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
+        val missingProperties = requiredProperties.filter {
+            releaseKeyProperties.getProperty(it).isNullOrBlank()
+        }
+        if (missingProperties.isNotEmpty()) {
+            throw GradleException(
+                "android/key.properties eksik alan içeriyor: ${missingProperties.joinToString(", ")}"
+            )
+        }
+
+        val storeFile = file(releaseKeyProperties.getProperty("storeFile"))
+        if (!storeFile.isFile) {
+            throw GradleException("Upload keystore bulunamadı: ${storeFile.absolutePath}")
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name == "bundleRelease" || name == "assembleRelease") {
+        dependsOn(verifyPlayReleaseConfig)
     }
 }
 

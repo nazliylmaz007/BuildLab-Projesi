@@ -28,9 +28,10 @@ Copy-Item .env.example .env
 ```env
 PORT=5000
 MONGODB_URI=mongodb+srv://<kullanici>:<sifre>@<cluster>.mongodb.net/kodetrix
+JWT_SECRET=<en az 32 bayt rastgele ve benzersiz bir değer>
 ```
 
-Kullanıcı adı, parola ve küme adresi değerlerini Atlas bilgilerinizle değiştirin. Parolada `@`, `#`, `/` gibi özel karakterler varsa URI içinde URL-encode edin. `.env` dosyasını paylaşmayın veya sürüm kontrolüne eklemeyin.
+Kullanıcı adı, parola ve küme adresi değerlerini Atlas bilgilerinizle değiştirin. `JWT_SECRET` için `node -e "console.log(require('node:crypto').randomBytes(48).toString('base64url'))"` komutuyla benzersiz bir değer üretin. Parolada `@`, `#`, `/` gibi özel karakterler varsa URI içinde URL-encode edin. `.env` dosyasını paylaşmayın veya sürüm kontrolüne eklemeyin.
 
 ## Örnek verileri yükleme
 
@@ -54,28 +55,55 @@ npm run dev
 
 Sunucu varsayılan olarak `http://localhost:5000` adresinde çalışır. `PORT` değişkeniyle port değiştirilebilir. API yanıtları JSON biçimindedir ve CORS etkinleştirilmiştir.
 
+## Backend'i Render'a dağıtma
+
+Render hesabında **New → Blueprint** ile bu repoyu ve yayınlanacak branch'i seçin. `render.yaml` API servisini oluşturur; dağıtım sırasında Render'daki `MONGODB_URI` alanına Atlas bağlantısını girin. `JWT_SECRET` Render tarafından üretilir. Dağıtım tamamlanınca `https://<servis-adı>.onrender.com/api/health` adresinin `healthy` döndürdüğünü doğrulayın ve servis adresini Flutter AAB derlemesinde `API_BASE_URL` olarak kullanın. Ücretsiz Render servisleri boşta kalınca uykuya geçebilir; ilk istek gecikebilir. Kesintisiz Play Store deneyimi için ücretli, sürekli çalışan bir servis tercih edin.
+
+## Android Play Store derlemesi
+
+İlk yüklemeden önce Play Console'da kullanacağınız benzersiz paket adını seçip PowerShell'de ayarlayın; yayımdan sonra paket adı değiştirilemez:
+
+```powershell
+$env:BUILDLAB_APPLICATION_ID = "com.kurulusunuz.buildlab"
+```
+
+Release imzalama için `android/key.properties` dosyasını yerelde oluşturun (bu dosya ve keystore Git tarafından yoksayılır):
+
+```properties
+storePassword=<keystore-parolası>
+keyPassword=<anahtar-parolası>
+keyAlias=<anahtar-takma-adı>
+storeFile=<android/app altındaki keystore dosyası>
+```
+
+Mevcut upload keystore'unuz yoksa Java `keytool` ile **kendi bilgisayarınızda** oluşturun; komut parolaları etkileşimli olarak sorar:
+
+```powershell
+keytool -genkeypair -v -keystore android/app/upload-keystore.jks -alias buildlab-upload -keyalg RSA -keysize 2048 -validity 10000
+```
+
+Ardından `key.properties` içinde `keyAlias=buildlab-upload` ve `storeFile=upload-keystore.jks` kullanın. Keystore'u en az iki güvenli yerde yedekleyin; sonraki güncellemelerde aynı imza anahtarı gerekir. Dosya ya da parolaları sohbete, repoya veya Flutter derleme değişkenlerine eklemeyin. Paket adı ve imzalama ayarları yoksa release derlemesi bilerek durur; debug anahtarıyla AAB üretmez.
+
 ## API
 
-Tüm uç noktalar `http://localhost:5000` temel adresini kullanır. `{id}` MongoDB ObjectId, `{slug}` ise kariyer slug değeridir. Tarihler ISO 8601 biçiminde UTC olarak döndürülür. Örnek yanıtlar temsili kimlik ve tarihler kullanır.
+Uygulamadaki API temel adresini derleme sırasında verin:
+
+```powershell
+flutter build appbundle --release --dart-define=API_BASE_URL=https://<api-host>
+```
+
+`JWT_SECRET` ve MongoDB bağlantı bilgileri yalnızca backend ortamında tutulmalıdır; Flutter uygulamasına eklemeyin. Gerçek Android cihaz ve Play Store sürümü için HTTPS kullanan, internete açık bir API adresi gerekir. `{id}` MongoDB ObjectId değeridir.
+
+**Mevcut backend kapsamı:** `server.js` kayıt/giriş, profil ve sosyal takip, görünüm/gizlilik/bildirim tercihleri, şifre değiştirme ve hesap silmenin yanında kariyer/etkinlik okuma, gönderi ve yorum, proje yayınlama, bire bir mesaj, bildirim ve şikâyet API'lerini içerir. Hesap silme ilişkili kullanıcı içeriğini ve sosyal referansları da temizler. Mesajlar şu an yenileyerek alınır; gerçek zamanlı bağlantı yoktur. E-posta ile parola sıfırlama, Google OAuth, dosya yükleme, push bildirimleri ve güvenli kod çalıştırma servisi yapılandırılmamıştır. Kod çalıştırmayı doğrudan API sunucusunda açmayın; yalıtılmış bir runner gerekir. Şikâyetler veritabanına kaydedilir ancak moderatör/admin paneli yoktur.
 
 ### `GET /api/health`
 
 Sunucu ve MongoDB bağlantı durumunu döndürür. Veritabanı bağlıysa `200`, bağlı değilse `503` yanıtı verir.
-Yanıtta ayrıca sunucu çalışma süresi (`uptime`) ve anlık bellek ölçümleri
-(`memoryUsage`) bulunur.
 
 ```json
 {
   "status": "healthy",
   "database": "connected",
-  "uptime": 3600.5,
-  "memoryUsage": {
-    "rss": 73400320,
-    "heapTotal": 31457280,
-    "heapUsed": 20971520,
-    "external": 2097152,
-    "arrayBuffers": 1048576
-  },
   "timestamp": "2026-11-29T15:00:00.000Z"
 }
 ```

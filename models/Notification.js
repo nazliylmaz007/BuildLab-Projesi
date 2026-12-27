@@ -20,7 +20,8 @@ const notificationSchema = new mongoose.Schema(
         "project_comment",
         "project_join",
         "post_like",
-        "post_comment"
+        "post_comment",
+        "message"
       ],
       required: true
     },

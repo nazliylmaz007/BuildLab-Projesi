@@ -31,6 +31,12 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
+  http: ^1.7.0
+  flutter_secure_storage: ^11.2.0
+  google_sign_in: ^7.2.0
+  url_launcher: ^6.3.3
+  flutter_local_notifications: ^19.4.2
+  shared_preferences: ^2.5.6
 
   # The following adds the Cupertino Icons font to your application.
   # Use with the CupertinoIcons class for iOS style icons.

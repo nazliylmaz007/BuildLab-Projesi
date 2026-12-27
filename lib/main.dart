@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 
+import 'app_theme.dart';
+import 'auth_gate.dart';
+import 'bildirim_servisi.dart';
+
 void main() {
   runApp(const KariyerApp());
 }
 
-const Color pageColor = Color(0xFFF8FAFC);
-const Color inkColor = Color(0xFF0F172A);
-const Color mutedColor = Color(0xFF64748B);
-const Color primaryColor = Color(0xFF607CBC);
+Color get pageColor => AppColors.arkaPlan;
+Color get inkColor => AppColors.yaziAna;
+Color get mutedColor => AppColors.yaziIkincil;
+Color get primaryColor => AppColors.anaRenk;
 const Color editorColor = Color(0xFF061A49);
 
 class KariyerApp extends StatelessWidget {
@@ -15,23 +19,25 @@ class KariyerApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'EnginNet • Kariyer',
-      theme: ThemeData(
-        useMaterial3: true,
-        scaffoldBackgroundColor: pageColor,
-        colorScheme: ColorScheme.fromSeed(seedColor: primaryColor),
-      ),
-      builder: (context, child) => Container(
-        color: const Color(0xFFE9EDF4),
-        alignment: Alignment.center,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 430),
-          child: child,
+    return ValueListenableBuilder<AppPalette>(
+      valueListenable: AppColors.selectedPalette,
+      builder: (context, palette, _) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'EnginNet • Kariyer',
+        theme: AppTheme.themeFor(palette),
+        darkTheme: AppTheme.darkTheme,
+        themeMode: ThemeMode.light,
+        builder: (context, child) => Container(
+          color: AppColors.arkaPlan,
+          alignment: Alignment.center,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 430),
+            child: child,
+          ),
         ),
+        navigatorKey: bildirimNavigatorKey,
+        home: const AuthGate(),
       ),
-      home: const KariyerKesfetSayfasi(),
     );
   }
 }
@@ -40,35 +46,85 @@ class Meslek {
   const Meslek({
     required this.ad,
     required this.aciklama,
+    required this.detay,
+    required this.gunlukIs,
     required this.yorum,
     required this.kategori,
     required this.ikon,
+    required this.teknolojiler,
+    required this.labBaslik,
+    required this.labSenaryo,
+    required this.labGorev,
+    required this.labBaslangic,
+    required this.labKontrol,
   });
 
   final String ad;
   final String aciklama;
+  final String detay;
+  final String gunlukIs;
   final int yorum;
   final String kategori;
   final IconData ikon;
+  final List<String> teknolojiler;
+  final String labBaslik;
+  final String labSenaryo;
+  final String labGorev;
+  final String labBaslangic;
+  final List<String> labKontrol;
 }
 
 const List<Meslek> meslekler = [
   Meslek(
     ad: 'Frontend Developer',
     aciklama: 'Web ve kullanıcı arayüzü geliştiricisi',
+    detay: 'Web sitelerinin ve uygulamaların kullanıcıların gördüğü arayüzlerini geliştirir. Tasarımları erişilebilir, hızlı ve farklı ekran boyutlarında çalışan ürünlere dönüştürür.',
+    gunlukIs: 'Arayüz bileşenleri geliştirme, API verilerini ekranda gösterme, performans ve erişilebilirlik sorunlarını giderme.',
     yorum: 64,
     kategori: 'Yazılım',
     ikon: Icons.code_rounded,
+    teknolojiler: ['HTML', 'CSS', 'JavaScript', 'React'],
+    labBaslik: 'Klavye ile kullanılabilen buton',
+    labSenaryo: 'Bir formdaki gönder butonuna klavyeyle gelindiğinde odak göstergesi görünmüyor. Yerel örnek üzerinde erişilebilir odağı tamamla.',
+    labGorev: 'Başlangıç örneğine :focus-visible kuralı ekle ve outline ile belirgin bir odak stili tanımla.',
+    labBaslangic: '<button class="gonder" aria-label="Formu gönder">Gönder</button>\n\n.gonder {\n  min-height: 44px;\n  background: #33428f;\n  color: white;\n}\n\n/* Klavye odağı stilini ekle */',
+    labKontrol: [':focus-visible', 'outline'],
   ),
   Meslek(
     ad: 'UI/UX Designer',
+    detay: 'Kullanıcı ihtiyaçlarını araştırıp ürün akışlarını ve arayüzleri tasarlar. Kullanılabilirlik testleriyle tasarım kararlarını doğrular ve farklı ihtiyaçlara sahip kişilerin ürünü rahatça kullanmasını gözetir.',
+    gunlukIs: 'Kullanıcı görüşmeleri, akış ve prototip hazırlama, kullanılabilirlik testi ve tasarım sistemi oluşturma.',
+    teknolojiler: [
+      'Figma',
+      'Prototipleme',
+      'Kullanılabilirlik',
+      'Erişilebilirlik',
+    ],
+    labBaslik: 'Erişilebilir form hata durumu',
+    labSenaryo: 'Bir formdaki hata yalnızca kırmızı kenarlıkla belirtiliyor. Kullanıcı hatayı renk dışında bir ipucuyla fark edemiyor.',
+    labGorev: 'Çözüm önerine renk dışı bir hata işareti, klavye odağı ve okunabilir kontrast için yapılacakları yaz.',
+    labBaslangic: 'Çözüm önerilerim:\n1. \n2. \n3. ',
+    labKontrol: ['ikon', 'odak', 'kontrast'],
     aciklama: 'Arayüz ve kullanıcı deneyim tasarımı',
     yorum: 42,
     kategori: 'Tasarım',
     ikon: Icons.design_services_outlined,
   ),
   Meslek(
-    ad: 'AI engineer',
+    ad: 'AI Engineer',
+    detay: 'Veriden öğrenen sistemler tasarlar, modelleri eğitir ve sonuçlarını değerlendirir. Model başarısını kullanım amacına ve hata türlerine göre yorumlar.',
+    gunlukIs: 'Veri hazırlama, model deneyi, metrikleri değerlendirme ve sonuçları ürün ekipleriyle paylaşma.',
+    teknolojiler: [
+      'Python',
+      'Veri analizi',
+      'Makine öğrenmesi',
+      'Model değerlendirme',
+    ],
+    labBaslik: 'Sınıflandırma modelini değerlendir',
+    labSenaryo: 'Bir model 20 pozitif tahminden 18’ini doğru buldu; ayrıca 6 pozitif örneği kaçırdı. Doğru pozitif (TP)=18, yanlış pozitif (FP)=2, yanlış negatif (FN)=6.',
+    labGorev: 'Precision ve recall değerlerini hesapla. Sonucunu yüzde olarak yaz ve iki metriğin neyi anlattığını kısaca belirt.',
+    labBaslangic: 'Precision: \nRecall: \nKısa yorum: ',
+    labKontrol: ['precision', 'recall', '90%', '75%'],
     aciklama: 'Yapay zeka ve makine öğrenimi modelleri',
     yorum: 30,
     kategori: 'Veri & Yapay Zeka',
@@ -76,6 +132,15 @@ const List<Meslek> meslekler = [
   ),
   Meslek(
     ad: 'Mobile Developer',
+    detay: 'Telefon ve tabletlerde çalışan uygulamalar geliştirir. Farklı ekranları, cihaz yeteneklerini, performansı ve bağlantı kesintileri gibi mobil kullanım koşullarını ele alır.',
+    gunlukIs: 'Ekran ve uygulama akışları geliştirme, servislerle entegrasyon, cihazlarda test ve hata giderme.',
+    teknolojiler: ['Flutter', 'Dart', 'Android', 'iOS'],
+    labBaslik: 'Bağlantı kesilince uygulama davranışı',
+    labSenaryo: 'Kullanıcı bir liste ekranındayken bağlantı kesiliyor. Ekranın boş kalmaması ve kullanıcının kontrolü elinde tutması gerekiyor.',
+    labGorev: 'Çevrimdışı durumu, önbellekteki içeriği ve kullanıcının yeniden deneme seçeneğini içeren bir akış taslağı yaz.',
+    labBaslangic:
+        'Durum mesajı: \nGösterilecek kayıtlar: \nYeniden deneme davranışı: ',
+    labKontrol: ['çevrimdışı', 'önbellek', 'tekrar dene'],
     aciklama: 'iOS ve Android uygulama geliştiricisi',
     yorum: 29,
     kategori: 'Yazılım',
@@ -83,6 +148,19 @@ const List<Meslek> meslekler = [
   ),
   Meslek(
     ad: 'Cybersecurity Analyst',
+    detay: 'Kuruluşun sistem ve kayıtlarını izleyerek güvenlik olaylarını belirler, etkisini değerlendirir ve savunma ekipleriyle müdahale sürecini yürütür. Çalışmalar yetkili sistemler ve savunma amaçlı analizle sınırlıdır.',
+    gunlukIs: 'Uyarı ve log inceleme, olayları önceliklendirme, hesapları koruma ve bulguları raporlama.',
+    teknolojiler: [
+      'Log analizi',
+      'Olay müdahalesi',
+      'SIEM',
+      'Güvenlik raporlama',
+    ],
+    labBaslik: 'Güvenli log triyajı',
+    labSenaryo: 'Yalıtılmış örnek loglarda demo-17 hesabında kısa sürede art arda başarısız girişler ve ardından başarılı giriş görülüyor:\n\n08:12 demo-17 sonuç=başarısız kaynak=10.10.0.8\n08:13 demo-17 sonuç=başarısız kaynak=10.10.0.8\n08:14 demo-17 sonuç=başarısız kaynak=10.10.0.8\n08:15 demo-17 sonuç=başarılı kaynak=10.10.0.8\n\nBu simülasyon gerçek sisteme bağlanmaz.',
+    labGorev: 'Olayı savunma açısından sınıflandır. Hesabı korumak için güvenli ilk adımları ve hangi kayıtları doğrulayacağını yaz; canlı sistemde işlem yapma.',
+    labBaslangic: 'Analiz ve savunma adımları:\n',
+    labKontrol: ['başarısız', 'kaynak', 'oturumu sonlandır', 'log'],
     aciklama: 'Sistem ve ağ güvenliği',
     yorum: 20,
     kategori: 'Yazılım',
@@ -102,12 +180,12 @@ class _KariyerKesfetSayfasiState extends State<KariyerKesfetSayfasi> {
   String _arama = '';
 
   List<Meslek> get _gorunenMeslekler => meslekler.where((meslek) {
-        final kategoriUygun = _kategori == 'Tümü' || meslek.kategori == _kategori;
-        final aramaUygun = meslek.ad.toLowerCase().contains(_arama.toLowerCase()) ||
-            meslek.aciklama.toLowerCase().contains(_arama.toLowerCase());
-        return kategoriUygun && aramaUygun;
-      }).toList();
-
+    final kategoriUygun = _kategori == 'Tümü' || meslek.kategori == _kategori;
+    final aramaUygun =
+        meslek.ad.toLowerCase().contains(_arama.toLowerCase()) ||
+        meslek.aciklama.toLowerCase().contains(_arama.toLowerCase());
+    return kategoriUygun && aramaUygun;
+  }).toList();
 
   @override
   Widget build(BuildContext context) {
@@ -124,8 +202,15 @@ class _KariyerKesfetSayfasiState extends State<KariyerKesfetSayfasi> {
                   onChanged: (value) => setState(() => _arama = value),
                   decoration: InputDecoration(
                     hintText: 'Rol ve meslek ara...',
-                    hintStyle: const TextStyle(color: Color(0xFF909090), fontSize: 14),
-                    prefixIcon: const Icon(Icons.search, color: Color(0xFF909090), size: 21),
+                    hintStyle: const TextStyle(
+                      color: Color(0xFF909090),
+                      fontSize: 14,
+                    ),
+                    prefixIcon: const Icon(
+                      Icons.search,
+                      color: Color(0xFF909090),
+                      size: 21,
+                    ),
                     filled: true,
                     fillColor: Colors.white,
                     contentPadding: EdgeInsets.zero,
@@ -160,18 +245,26 @@ class _KariyerKesfetSayfasiState extends State<KariyerKesfetSayfasi> {
                               Text(
                                 category,
                                 style: TextStyle(
-                                  color: _kategori == category ? primaryColor : const Color(0xFF909090),
+                                  color: _kategori == category
+                                      ? primaryColor
+                                      : const Color(0xFF909090),
                                   fontSize: 14,
-                                  fontWeight: _kategori == category ? FontWeight.w600 : FontWeight.w500,
+                                  fontWeight: _kategori == category
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
                                 ),
                               ),
                               const SizedBox(height: 7),
                               Container(
                                 height: 3,
                                 width: category == 'Tümü' ? 40 : null,
-                                constraints: category == 'Tümü' ? null : const BoxConstraints(minWidth: 0),
+                                constraints: category == 'Tümü'
+                                    ? null
+                                    : const BoxConstraints(minWidth: 0),
                                 decoration: BoxDecoration(
-                                  color: _kategori == category ? primaryColor : Colors.transparent,
+                                  color: _kategori == category
+                                      ? primaryColor
+                                      : Colors.transparent,
                                   borderRadius: BorderRadius.circular(8),
                                 ),
                               ),
@@ -183,13 +276,17 @@ class _KariyerKesfetSayfasiState extends State<KariyerKesfetSayfasi> {
                 ),
               ),
             ),
-            const Padding(
+            Padding(
               padding: EdgeInsets.fromLTRB(15, 10, 15, 7),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
                   'Popüler Meslekler',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: inkColor),
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: inkColor,
+                  ),
                 ),
               ),
             ),
@@ -210,7 +307,8 @@ class _KariyerKesfetSayfasiState extends State<KariyerKesfetSayfasi> {
                           onTap: () => Navigator.push(
                             context,
                             MaterialPageRoute<void>(
-                              builder: (_) => MeslekDetaySayfasi(meslek: meslek),
+                              builder: (_) =>
+                                  MeslekDetaySayfasi(meslek: meslek),
                             ),
                           ),
                         );
@@ -239,11 +337,18 @@ class _BaslikCubugu extends StatelessWidget {
           if (showBack)
             IconButton(
               onPressed: () => Navigator.maybePop(context),
-              icon: const Icon(Icons.arrow_back, size: 28, color: inkColor),
+              icon: Icon(Icons.arrow_back, size: 28, color: inkColor),
             )
           else
             const SizedBox(width: 16),
-          Text(title, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: inkColor)),
+          Text(
+            title,
+            style: TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: inkColor,
+            ),
+          ),
         ],
       ),
     );
@@ -275,12 +380,33 @@ class _MeslekSatiri extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(meslek.ad, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: inkColor)),
+                    Text(
+                      meslek.ad,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: inkColor,
+                      ),
+                    ),
                     const SizedBox(height: 5),
-                    Text(meslek.aciklama, maxLines: 1, overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: mutedColor)),
+                    Text(
+                      meslek.aciklama,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: mutedColor,
+                      ),
+                    ),
                     const SizedBox(height: 7),
-                    Text('${meslek.yorum} yorum', style: const TextStyle(fontSize: 11, color: Color(0xFF909090))),
+                    Text(
+                      '${meslek.yorum} yorum',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF909090),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -300,11 +426,6 @@ class MeslekDetaySayfasi extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isFrontend = meslek.ad == 'Frontend Developer';
-    final technologies = isFrontend
-        ? const ['HTML/CSS', 'JavaScript', 'TypeScript', 'React']
-        : const ['Temel bilgiler', 'Araçlar', 'Proje geliştirme'];
-
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -314,55 +435,148 @@ class MeslekDetaySayfasi extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(26, 0, 20, 20),
                 children: [
-                  Text(meslek.ad, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w700, color: inkColor)),
+                  Text(
+                    meslek.ad,
+                    style: TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                      color: inkColor,
+                    ),
+                  ),
                   const SizedBox(height: 9),
-                  const Text('Rol Hakkında', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: inkColor)),
+                  Text(
+                    'Rol Hakkında',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: inkColor,
+                    ),
+                  ),
                   const SizedBox(height: 7),
                   Text(
-                    isFrontend
-                        ? 'Kullanıcıların doğrudan etkileşime girdiği web ve mobil arayüzleri modern teknolojilerle geliştiren, tasarım ile yazılım arasındaki köprüyü kuran uzmanlık alanıdır.'
-                        : '${meslek.aciklama}. Bu alanda çalışanlar gerçek ihtiyaçlara yönelik çözümler tasarlar ve geliştirir.',
-                    style: const TextStyle(fontSize: 16, height: 1.42, color: mutedColor),
-                  ),
-                  const SizedBox(height: 22),
-                  const Text('Popüler Teknolojiler & Araçlar', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: inkColor)),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 20,
-                    runSpacing: 9,
-                    children: [for (final tech in technologies) Text(tech, style: const TextStyle(fontSize: 13, color: Color(0xFF909090)))],
+                    meslek.detay,
+                    style: TextStyle(
+                      fontSize: 16,
+                      height: 1.42,
+                      color: mutedColor,
+                    ),
                   ),
                   const SizedBox(height: 18),
-                  SizedBox(
-                    height: 44,
-                    child: FilledButton.icon(
-                      onPressed: () => Navigator.push(
-                        context,
-                        MaterialPageRoute<void>(builder: (_) => KodEtkinligiSayfasi(roleName: meslek.ad)),
-                      ),
-                      icon: const Icon(Icons.code, size: 19),
-                      label: const Text('Kod etkinliğine başla'),
-                      style: FilledButton.styleFrom(backgroundColor: primaryColor),
+                  Text(
+                    'Günlükte ne yapar?',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: inkColor,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    meslek.gunlukIs,
+                    style: TextStyle(
+                      fontSize: 14,
+                      height: 1.4,
+                      color: mutedColor,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  Text(
+                    'Popüler Teknolojiler & Araçlar',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: inkColor,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final tech in meslek.teknolojiler)
+                        Chip(
+                          label: Text(tech),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: AppColors.kartYuzey,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.yaziPasif),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'LAB · ${meslek.labBaslik}',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: inkColor,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          meslek.labGorev,
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.4,
+                            color: mutedColor,
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed: () => Navigator.push(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    MeslekLabScreen(roleName: meslek.ad),
+                              ),
+                            ),
+                            icon: const Icon(Icons.science_outlined, size: 19),
+                            label: const Text('Laboratuvara Katıl'),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: primaryColor,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   const Padding(
                     padding: EdgeInsets.only(top: 18, bottom: 7),
                     child: Divider(color: Color(0xFF9B9B9B)),
                   ),
-                  Text('Çalışma Yorumları  (${meslek.yorum})',
-                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600, color: inkColor)),
+                  Text(
+                    'Rol Hakkındaki Yorumlar  (${meslek.yorum})',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: inkColor,
+                    ),
+                  ),
                   const SizedBox(height: 17),
                   const _YorumSatiri(
                     ad: 'Ahmet Yılmaz',
-                    unvan: '3. Yıl  (Frontend Dev)',
-                    yorum: 'Kariyere bu alanda başlamak isteyenlere kesinlikle tavsiye ederim. Başlangıçta HTML, CSS ve JavaScript mantığını çok sağlam oturtmak gerekiyor.',
+                    unvan: '3 yıllık deneyim',
+                    yorum: 'Bu alanda düzenli pratik yapmak ve öğrendiklerini küçük projelerde denemek gelişimi hızlandırıyor.',
                     zaman: '2 gün önce · Yanıtla',
                   ),
-                  const Divider(height: 28, indent: 52, color: Color(0xFF9B9B9B)),
+                  const Divider(
+                    height: 28,
+                    indent: 52,
+                    color: Color(0xFF9B9B9B),
+                  ),
                   const _YorumSatiri(
                     ad: 'Elif Kaya',
-                    unvan: 'Stajyer  (React öğreniyor)',
-                    yorum: 'Görsel bir şeyler üretmeyi sevenler için çok eğlenceli bir alan. Sürekli güncel kalmak ve pratik projeler geliştirmek önemli.',
+                    unvan: 'Yeni mezun',
+                    yorum: 'Temelleri sağlam öğrenmek ve geri bildirim alarak çalışmaları geliştirmek çok faydalı.',
                     zaman: '5 gün önce · Yanıtla',
                   ),
                 ],
@@ -377,7 +591,12 @@ class MeslekDetaySayfasi extends StatelessWidget {
 }
 
 class _YorumSatiri extends StatelessWidget {
-  const _YorumSatiri({required this.ad, required this.unvan, required this.yorum, required this.zaman});
+  const _YorumSatiri({
+    required this.ad,
+    required this.unvan,
+    required this.yorum,
+    required this.zaman,
+  });
 
   final String ad;
   final String unvan;
@@ -389,20 +608,49 @@ class _YorumSatiri extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const CircleAvatar(radius: 22, backgroundColor: Color(0xFF64748B), child: Icon(Icons.person, color: Colors.white)),
+        const CircleAvatar(
+          radius: 22,
+          backgroundColor: Color(0xFF64748B),
+          child: Icon(Icons.person, color: Colors.white),
+        ),
         const SizedBox(width: 10),
         Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Row(children: [
-              Flexible(child: Text(ad, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600))),
-              const SizedBox(width: 10),
-              Flexible(child: Text(unvan, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 12, color: mutedColor))),
-            ]),
-            const SizedBox(height: 4),
-            Text(yorum, style: const TextStyle(fontSize: 13, height: 1.25, color: mutedColor)),
-            const SizedBox(height: 6),
-            Text(zaman, style: const TextStyle(fontSize: 12, color: Color(0xFF909090))),
-          ]),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      ad,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      unvan,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: mutedColor),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                yorum,
+                style: TextStyle(fontSize: 13, height: 1.25, color: mutedColor),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                zaman,
+                style: const TextStyle(fontSize: 12, color: Color(0xFF909090)),
+              ),
+            ],
+          ),
         ),
       ],
     );
@@ -435,18 +683,23 @@ class _YorumKutusuState extends State<_YorumKutusu> {
           controller: _controller,
           decoration: InputDecoration(
             hintText: 'Deneyimini veya sorunu paylaş...',
-            hintStyle: const TextStyle(fontSize: 12, color: mutedColor),
+            hintStyle: TextStyle(fontSize: 12, color: mutedColor),
             suffixIcon: IconButton(
               onPressed: () {
                 if (_controller.text.trim().isEmpty) return;
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Yorumun eklendi.')));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Yorumun eklendi.')),
+                );
                 _controller.clear();
               },
-              icon: const Icon(Icons.send_outlined, color: primaryColor),
+              icon: Icon(Icons.send_outlined, color: primaryColor),
             ),
             filled: true,
             fillColor: Colors.white,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
           ),
         ),
       ),
@@ -506,13 +759,16 @@ class _KodEtkinligiSayfasiState extends State<KodEtkinligiSayfasi> {
 
   void _calistir() {
     final code = _codeController.text;
-    final birthYear = RegExp(r'dogumYili\s*=\s*(\d+)').firstMatch(code) ??
+    final birthYear =
+        RegExp(r'dogumYili\s*=\s*(\d+)').firstMatch(code) ??
         RegExp(r'dogum_yili\s*=\s*(\d+)').firstMatch(code);
-    final hasOutput = code.contains('print') ||
+    final hasOutput =
+        code.contains('print') ||
         code.contains('Print') ||
         code.contains('cout') ||
         code.contains('console.log');
-    final expectedPattern = code.contains('2026') &&
+    final expectedPattern =
+        code.contains('2026') &&
         (code.contains('yas') || code.contains('yaş')) &&
         hasOutput;
 
@@ -548,26 +804,47 @@ class _KodEtkinligiSayfasiState extends State<KodEtkinligiSayfasi> {
                   child: IconButton(
                     padding: EdgeInsets.zero,
                     onPressed: () => Navigator.maybePop(context),
-                    icon: const Icon(Icons.arrow_back, size: 27, color: inkColor),
+                    icon: Icon(Icons.arrow_back, size: 27, color: inkColor),
                   ),
                 ),
               ),
               Row(
                 children: [
-                  const Text('Kodunuz', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: Colors.black)),
+                  const Text(
+                    'Kodunuz',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.black,
+                    ),
+                  ),
                   const Spacer(),
                   Container(
                     height: 27,
                     padding: const EdgeInsets.symmetric(horizontal: 11),
-                    decoration: BoxDecoration(color: const Color(0xFFD8DBED), borderRadius: BorderRadius.circular(10)),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFD8DBED),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                     child: DropdownButtonHideUnderline(
                       child: DropdownButton<String>(
                         value: _language,
-                        icon: const Icon(Icons.keyboard_arrow_down, size: 17, color: primaryColor),
-                        style: const TextStyle(fontSize: 15, color: primaryColor, fontWeight: FontWeight.w500),
+                        icon: Icon(
+                          Icons.keyboard_arrow_down,
+                          size: 17,
+                          color: primaryColor,
+                        ),
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: primaryColor,
+                          fontWeight: FontWeight.w500,
+                        ),
                         items: [
                           for (final language in _baslangicKodlari.keys)
-                            DropdownMenuItem(value: language, child: Text(language)),
+                            DropdownMenuItem(
+                              value: language,
+                              child: Text(language),
+                            ),
                         ],
                         onChanged: _diliDegistir,
                       ),
@@ -580,21 +857,28 @@ class _KodEtkinligiSayfasiState extends State<KodEtkinligiSayfasi> {
                 flex: 6,
                 child: Container(
                   width: double.infinity,
-                  decoration: BoxDecoration(color: editorColor, borderRadius: BorderRadius.circular(12)),
+                  decoration: BoxDecoration(
+                    color: editorColor,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   clipBehavior: Clip.antiAlias,
                   child: Column(
                     children: [
                       Container(
                         height: 40,
-                        decoration: const BoxDecoration(color: Color(0xFF0B4177)),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF0B4177),
+                        ),
                         padding: const EdgeInsets.symmetric(horizontal: 11),
-                        child: const Row(children: [
-                          _WindowDot(color: Color(0xFFFF7777)),
-                          SizedBox(width: 8),
-                          _WindowDot(color: Color(0xFFFFD45D)),
-                          SizedBox(width: 8),
-                          _WindowDot(color: Color(0xFF7ED27B)),
-                        ]),
+                        child: const Row(
+                          children: [
+                            _WindowDot(color: Color(0xFFFF7777)),
+                            SizedBox(width: 8),
+                            _WindowDot(color: Color(0xFFFFD45D)),
+                            SizedBox(width: 8),
+                            _WindowDot(color: Color(0xFF7ED27B)),
+                          ],
+                        ),
                       ),
                       Expanded(
                         child: Scrollbar(
@@ -605,7 +889,8 @@ class _KodEtkinligiSayfasiState extends State<KodEtkinligiSayfasi> {
                             child: Scrollbar(
                               controller: _horizontalController,
                               thumbVisibility: true,
-                              notificationPredicate: (notification) => notification.metrics.axis == Axis.horizontal,
+                              notificationPredicate: (notification) =>
+                                  notification.metrics.axis == Axis.horizontal,
                               child: SingleChildScrollView(
                                 controller: _horizontalController,
                                 scrollDirection: Axis.horizontal,
@@ -613,20 +898,33 @@ class _KodEtkinligiSayfasiState extends State<KodEtkinligiSayfasi> {
                                   width: 620,
                                   height: 345,
                                   child: Row(
-                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
                                     children: [
                                       ValueListenableBuilder<TextEditingValue>(
                                         valueListenable: _codeController,
                                         builder: (context, value, child) {
-                                          final lineCount = '\n'.allMatches(value.text).length + 1;
+                                          final lineCount =
+                                              '\n'
+                                                  .allMatches(value.text)
+                                                  .length +
+                                              1;
                                           return Container(
                                             width: 35,
-                                            padding: const EdgeInsets.only(left: 11, top: 18),
+                                            padding: const EdgeInsets.only(
+                                              left: 11,
+                                              top: 18,
+                                            ),
                                             color: editorColor,
                                             child: Text(
-                                              List.generate(lineCount + 4, (index) => '${index + 1}').join('\n'),
+                                              List.generate(
+                                                lineCount + 4,
+                                                (index) => '${index + 1}',
+                                              ).join('\n'),
                                               style: const TextStyle(
-                                                fontFamily: 'monospace', fontSize: 14, height: 2.1,
+                                                fontFamily: 'monospace',
+                                                fontSize: 14,
+                                                height: 2.1,
                                                 color: Color(0xFF7888A5),
                                               ),
                                             ),
@@ -639,15 +937,23 @@ class _KodEtkinligiSayfasiState extends State<KodEtkinligiSayfasi> {
                                           maxLines: null,
                                           expands: true,
                                           keyboardType: TextInputType.multiline,
-                                          textAlignVertical: TextAlignVertical.top,
+                                          textAlignVertical:
+                                              TextAlignVertical.top,
                                           cursorColor: Colors.white,
                                           style: const TextStyle(
-                                            fontFamily: 'monospace', fontSize: 14, height: 2.1,
+                                            fontFamily: 'monospace',
+                                            fontSize: 14,
+                                            height: 2.1,
                                             color: Colors.white,
                                           ),
                                           decoration: const InputDecoration(
                                             border: InputBorder.none,
-                                            contentPadding: EdgeInsets.fromLTRB(0, 18, 15, 28),
+                                            contentPadding: EdgeInsets.fromLTRB(
+                                              0,
+                                              18,
+                                              15,
+                                              28,
+                                            ),
                                           ),
                                         ),
                                       ),
@@ -672,39 +978,80 @@ class _KodEtkinligiSayfasiState extends State<KodEtkinligiSayfasi> {
                   style: FilledButton.styleFrom(
                     backgroundColor: const Color(0xFFD8DBED),
                     foregroundColor: primaryColor,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
-                  child: const Text('ÇALIŞTIR', style: TextStyle(fontSize: 19, fontWeight: FontWeight.w500)),
+                  child: const Text(
+                    'ÇALIŞTIR',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w500),
+                  ),
                 ),
               ),
               const Padding(
                 padding: EdgeInsets.only(top: 24, bottom: 11),
-                child: Text('Sonuç', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500, color: Colors.black)),
+                child: Text(
+                  'Sonuç',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                    color: Colors.black,
+                  ),
+                ),
               ),
               Container(
                 width: double.infinity,
-                constraints: const BoxConstraints(minHeight: 100, maxHeight: 130),
+                constraints: const BoxConstraints(
+                  minHeight: 100,
+                  maxHeight: 130,
+                ),
                 padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
-                decoration: BoxDecoration(color: const Color(0xFFD8DBED), borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD8DBED),
+                  borderRadius: BorderRadius.circular(10),
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Çıktı', style: TextStyle(fontSize: 14, color: Color(0xFF909090))),
+                    const Text(
+                      'Çıktı',
+                      style: TextStyle(fontSize: 14, color: Color(0xFF909090)),
+                    ),
                     const SizedBox(height: 7),
-                    Expanded(child: SingleChildScrollView(child: Text(_output, style: const TextStyle(fontSize: 13, color: mutedColor)))),
-                    if (_hasRun)
-                      Row(children: [
-                        Icon(_success ? Icons.circle : Icons.info, size: 11, color: _success ? Colors.green : Colors.deepOrange),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: Text(
-                            _success ? 'Kod başarıyla çalıştı · Beklenen sonuç: $_output' : 'Etkinlik sonucu',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 11, color: _success ? Colors.green : Colors.deepOrange),
-                          ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        child: Text(
+                          _output,
+                          style: TextStyle(fontSize: 13, color: mutedColor),
                         ),
-                      ]),
+                      ),
+                    ),
+                    if (_hasRun)
+                      Row(
+                        children: [
+                          Icon(
+                            _success ? Icons.circle : Icons.info,
+                            size: 11,
+                            color: _success ? Colors.green : Colors.deepOrange,
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              _success
+                                  ? 'Kod başarıyla çalıştı · Beklenen sonuç: $_output'
+                                  : 'Etkinlik sonucu',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: _success
+                                    ? Colors.green
+                                    : Colors.deepOrange,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                   ],
                 ),
               ),
@@ -723,8 +1070,255 @@ class _WindowDot extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-        width: 10,
-        height: 10,
-        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-      );
+    width: 10,
+    height: 10,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+  );
+}
+
+class MeslekLabScreen extends StatefulWidget {
+  const MeslekLabScreen({super.key, required this.roleName});
+
+  final String roleName;
+
+  @override
+  State<MeslekLabScreen> createState() => _MeslekLabScreenState();
+}
+
+class _MeslekLabScreenState extends State<MeslekLabScreen> {
+  late final Meslek _meslek;
+  late final TextEditingController _answerController;
+  String _sonuc = 'Görevi tamamlayınca yanıtını kontrol edebilirsin.';
+  bool _kontrolEdildi = false;
+  bool _basarili = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _meslek = meslekler.firstWhere((meslek) => meslek.ad == widget.roleName);
+    _answerController = TextEditingController(text: _meslek.labBaslangic);
+  }
+
+  @override
+  void dispose() {
+    _answerController.dispose();
+    super.dispose();
+  }
+
+  void _yanitiKontrolEt() {
+    final yanit = _answerController.text.toLowerCase();
+    final eksikKriterler = _meslek.labKontrol
+        .where((kriter) => !yanit.contains(kriter.toLowerCase()))
+        .toList();
+
+    setState(() {
+      _kontrolEdildi = true;
+      _basarili = eksikKriterler.isEmpty;
+      _sonuc = _basarili
+          ? 'Başarılı! Görev ölçütlerini karşıladın.'
+          : 'Eksik ölçütler: ${eksikKriterler.join(', ')}';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.arkaPlan,
+      appBar: AppBar(
+        backgroundColor: AppColors.arkaPlan,
+        iconTheme: IconThemeData(color: AppColors.yaziAna),
+        title: Text(
+          'Uzmanlık Laboratuvarı',
+          style: TextStyle(
+            color: AppColors.yaziAna,
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(
+            _meslek.ad,
+            style: TextStyle(
+              color: AppColors.yaziAna,
+              fontSize: 20,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _meslek.labBaslik,
+            style: TextStyle(
+              color: AppColors.anaRenk,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 12),
+          _labKart(
+            ikonu: Icons.info_outline,
+            baslik: 'Senaryo',
+            icerik: _meslek.labSenaryo,
+          ),
+          const SizedBox(height: 10),
+          _labKart(
+            ikonu: Icons.task_alt,
+            baslik: 'Görev',
+            icerik: _meslek.labGorev,
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Çalışma Alanı',
+                  style: TextStyle(
+                    color: AppColors.yaziAna,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const Icon(Icons.shield_outlined, size: 17),
+              const SizedBox(width: 4),
+              Text(
+                'Yalıtılmış simülasyon',
+                style: TextStyle(color: AppColors.yaziIkincil, fontSize: 11),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const ValueKey('lab-answer'),
+            controller: _answerController,
+            minLines: 8,
+            maxLines: 14,
+            keyboardType: TextInputType.multiline,
+            textAlignVertical: TextAlignVertical.top,
+            style: TextStyle(
+              color: AppColors.yaziAna,
+              fontFamily: 'monospace',
+              fontSize: 13,
+            ),
+            decoration: InputDecoration(
+              filled: true,
+              fillColor: AppColors.kartYuzey,
+              hintText: 'Analizini veya çözümünü buraya yaz...',
+              hintStyle: TextStyle(color: AppColors.yaziIkincil),
+              contentPadding: const EdgeInsets.all(14),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: AppColors.yaziPasif),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: AppColors.yaziPasif),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Bu eğitim simülasyonu girilen kodu çalıştırmaz ve gerçek sistemlere bağlanmaz.',
+            style: TextStyle(
+              color: AppColors.yaziIkincil,
+              fontSize: 11,
+              height: 1.35,
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const ValueKey('lab-check'),
+              onPressed: _yanitiKontrolEt,
+              icon: const Icon(Icons.play_arrow),
+              label: const Text('Çalışmayı Kontrol Et'),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.anaRenk,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (_kontrolEdildi)
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: _basarili ? AppColors.kartYuzey : AppColors.hataArkaPlan,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _basarili
+                      ? AppColors.yaziPasif
+                      : AppColors.hataKenarlik,
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    _basarili ? Icons.check_circle : Icons.info_outline,
+                    color: _basarili ? AppColors.anaRenk : AppColors.hataAna,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      _sonuc,
+                      style: TextStyle(color: AppColors.yaziAna, height: 1.35),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _labKart({
+    required IconData ikonu,
+    required String baslik,
+    required String icerik,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(13),
+      decoration: BoxDecoration(
+        color: AppColors.kartYuzey,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.yaziPasif),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(ikonu, color: AppColors.anaRenk, size: 20),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  baslik,
+                  style: TextStyle(
+                    color: AppColors.yaziAna,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  icerik,
+                  style: TextStyle(
+                    color: AppColors.yaziIkincil,
+                    fontSize: 13,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
