@@ -113,9 +113,8 @@ class _HesabiSilScreenState extends State<HesabiSilScreen> {
           ),
           const SizedBox(height: 20),
 
-          // Şifre
           Text(
-            'Şifrenizi girin',
+            'Şifre (OAuth ile giriş yaptıysanız boş bırakın)',
             style: TextStyle(
               color: AppColors.yaziAna,
               fontWeight: FontWeight.w600,
@@ -126,7 +125,7 @@ class _HesabiSilScreenState extends State<HesabiSilScreen> {
             controller: _sifreController,
             obscureText: _sifreGizli,
             decoration: InputDecoration(
-              hintText: 'Şifre',
+              hintText: 'Şifre (isteğe bağlı)',
               hintStyle: TextStyle(color: AppColors.yaziIkincil),
               prefixIcon: Icon(
                 Icons.lock_outline,
@@ -194,14 +193,6 @@ class _HesabiSilScreenState extends State<HesabiSilScreen> {
             onPressed: _isDeleting
                 ? null
                 : () async {
-                    if (_sifreController.text.isEmpty) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Devam etmek için şifrenizi girin.'),
-                        ),
-                      );
-                      return;
-                    }
                     final confirmed = await showDialog<bool>(
                       context: context,
                       builder: (dialogContext) => AlertDialog(
@@ -274,9 +265,16 @@ class _HesabiSilScreenState extends State<HesabiSilScreen> {
 
 /// 2. Şikâyet Et Ekranı
 class SikayetEtScreen extends StatefulWidget {
-  const SikayetEtScreen({super.key, this.targetId});
+  const SikayetEtScreen({
+    super.key,
+    this.targetId,
+    this.targetType = 'user',
+    this.contextDetails = '',
+  });
 
   final String? targetId;
+  final String targetType;
+  final String contextDetails;
 
   @override
   State<SikayetEtScreen> createState() => _SikayetEtScreenState();
@@ -306,18 +304,23 @@ class _SikayetEtScreenState extends State<SikayetEtScreen> {
     if (targetId == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Bu profil sunucuda kayıtlı olmadığı için şikâyet edilemiyor.'),
+          content: Text('Bu içerik sunucuda bulunmadığı için şikâyet edilemiyor.'),
         ),
       );
       return;
     }
+    final details = [
+      if (widget.contextDetails.isNotEmpty) widget.contextDetails,
+      if (_detayController.text.trim().isNotEmpty)
+        _detayController.text.trim(),
+    ].join('\n');
     setState(() => _isSubmitting = true);
     try {
       await KariyerApi.report(
-        targetType: 'user',
+        targetType: widget.targetType,
         targetId: targetId,
         reason: _seciliNeden,
-        details: _detayController.text.trim(),
+        details: details.length > 1000 ? details.substring(0, 1000) : details,
       );
       if (!mounted) return;
       Navigator.pop(context);

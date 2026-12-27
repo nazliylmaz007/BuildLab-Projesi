@@ -9,7 +9,7 @@ const reportSchema = new mongoose.Schema(
     },
     targetType: {
       type: String,
-      enum: ["user", "post", "project"],
+      enum: ["user", "post", "project", "comment"],
       required: true,
     },
     targetId: {

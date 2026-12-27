@@ -281,6 +281,39 @@ async function canReadPost(post, viewer) {
   return true;
 }
 
+async function canReadProject(project, viewer) {
+  const ownerId = project.owner?._id ?? project.owner;
+  if (!ownerId) return false;
+  if (ownerId.toString() === viewer._id.toString()) return true;
+  const owner = await User.findById(ownerId).select("blockedUsers");
+  if (!owner) return false;
+  const viewerBlockedOwner = (viewer.blockedUsers || []).some(
+    (id) => id.toString() === owner._id.toString(),
+  );
+  const ownerBlockedViewer = (owner.blockedUsers || []).some(
+    (id) => id.toString() === viewer._id.toString(),
+  );
+  return !viewerBlockedOwner && !ownerBlockedViewer;
+}
+
+async function hiddenUserIds(viewer) {
+  const blockedByUsers = await User.find({ blockedUsers: viewer._id }).distinct("_id");
+  return new Set(
+    [...(viewer.blockedUsers || []), ...blockedByUsers].map((id) =>
+      id.toString(),
+    ),
+  );
+}
+
+function hideBlockedComments(content, hiddenIds) {
+  if (!Array.isArray(content.comments)) return content;
+  content.comments = content.comments.filter((comment) => {
+    const userId = comment.user?._id ?? comment.user;
+    return userId && !hiddenIds.has(userId.toString());
+  });
+  return content;
+}
+
 app.get("/api/health", (_req, res) => {
   const connected = mongoose.connection.readyState === 1;
   return res.status(connected ? 200 : 503).json({
@@ -739,18 +772,21 @@ app.put("/api/settings/password", requireUser, async (req, res, next) => {
 
 app.delete("/api/settings/account", requireUser, async (req, res, next) => {
   const password = typeof req.body?.password === "string" ? req.body.password : "";
-  if (!password) {
-    return res.status(400).json({ message: "Hesabı silmek için şifrenizi girin." });
-  }
 
   try {
     const user = await User.findById(req.userId).select("+password");
     if (!user) {
       return res.status(404).json({ message: "Kullanıcı bulunamadı." });
     }
-    if (!await bcrypt.compare(password, user.password)) {
+    if (user.password && (
+      !password || !await bcrypt.compare(password, user.password)
+    )) {
       return res.status(401).json({ message: "Şifre hatalı." });
     }
+    if (!user.password && !user.googleId && !user.githubId) {
+      return res.status(401).json({ message: "Hesap doğrulanamadı." });
+    }
+    const avatarUrl = user.avatarUrl;
     await User.updateMany(
       { _id: { $ne: user._id } },
       { $pull: { followers: user._id, following: user._id, blockedUsers: user._id } },
@@ -786,6 +822,15 @@ app.delete("/api/settings/account", requireUser, async (req, res, next) => {
       }),
     ]);
     await User.deleteOne({ _id: user._id });
+    if (typeof avatarUrl === "string" &&
+        avatarUrl.startsWith("/uploads/avatars/")) {
+      const avatarPath = path.join(avatarDirectory, path.basename(avatarUrl));
+      await fs.promises.unlink(avatarPath).catch((error) => {
+        if (error.code !== "ENOENT") {
+          console.error("Hesap silinirken profil fotoğrafı temizlenemedi:", error);
+        }
+      });
+    }
     return res.status(204).end();
   } catch (error) {
     return next(error);
@@ -1219,12 +1264,15 @@ app.get("/api/posts", requireUser, async (req, res, next) => {
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
-    return res.json(
-      posts.map((post) => ({
-        ...post,
-        isLiked: post.likes.some((id) => id.toString() === req.userId),
-      })),
+    const hiddenIds = new Set(
+      [...req.buildlabUser.blockedUsers, ...blockedByUsers].map((id) =>
+        id.toString(),
+      ),
     );
+    return res.json(posts.map((post) => ({
+      ...hideBlockedComments(post, hiddenIds),
+      isLiked: post.likes.some((id) => id.toString() === req.userId),
+    })));
   } catch (error) {
     return next(error);
   }
@@ -1245,6 +1293,7 @@ app.get("/api/posts/:id", requireUser, async (req, res, next) => {
     if (!await canReadPost(post, req.buildlabUser)) {
       return res.status(404).json({ message: "Gönderi bulunamadı." });
     }
+    hideBlockedComments(post, await hiddenUserIds(req.buildlabUser));
     return res.json({
       ...post,
       isLiked: post.likes.some((id) => id.toString() === req.userId),
@@ -1365,7 +1414,8 @@ app.post("/api/posts/:id/comments", requireUser, async (req, res, next) => {
 
 app.get("/api/projects", requireUser, async (req, res, next) => {
   try {
-    const query = {};
+    const hiddenIds = await hiddenUserIds(req.buildlabUser);
+    const query = { owner: { $nin: [...hiddenIds] } };
     if (typeof req.query.search === "string" && req.query.search.trim()) {
       const search = escapeRegex(req.query.search.trim());
       query.$or = [
@@ -1379,7 +1429,7 @@ app.get("/api/projects", requireUser, async (req, res, next) => {
       .sort({ createdAt: -1 })
       .limit(100)
       .lean();
-    return res.json(projects);
+    return res.json(projects.map((project) => hideBlockedComments(project, hiddenIds)));
   } catch (error) {
     return next(error);
   }
@@ -1397,6 +1447,11 @@ app.get("/api/projects/:id", requireUser, async (req, res, next) => {
     if (!project) {
       return res.status(404).json({ message: "Proje bulunamadı." });
     }
+    if (!await canReadProject(project, req.buildlabUser)) {
+      return res.status(404).json({ message: "Proje bulunamadı." });
+    }
+    const hiddenIds = await hiddenUserIds(req.buildlabUser);
+    hideBlockedComments(project, hiddenIds);
     project.isLiked = project.likes.some(
       (id) => id.toString() === req.userId,
     );
@@ -1416,6 +1471,9 @@ app.post("/api/projects/:id/like", requireUser, async (req, res, next) => {
   try {
     const project = await Project.findById(req.params.id);
     if (!project) return res.status(404).json({ message: "Proje bulunamadı." });
+    if (!await canReadProject(project, req.buildlabUser)) {
+      return res.status(404).json({ message: "Proje bulunamadı." });
+    }
     const alreadyLiked = project.likes.some((id) => id.equals(req.userId));
     if (req.body.liked && !alreadyLiked) {
       project.likes.addToSet(req.userId);
@@ -1450,6 +1508,9 @@ app.post("/api/projects/:id/comments", requireUser, async (req, res, next) => {
   try {
     const project = await Project.findById(req.params.id);
     if (!project) return res.status(404).json({ message: "Proje bulunamadı." });
+    if (!await canReadProject(project, req.buildlabUser)) {
+      return res.status(404).json({ message: "Proje bulunamadı." });
+    }
     project.comments.push({ user: req.userId, text });
     await project.save();
     await createNotification({
@@ -1622,9 +1683,8 @@ app.patch("/api/notifications/read", requireUser, async (req, res, next) => {
 app.post("/api/reports", requireUser, async (req, res, next) => {
   const { targetType, targetId, reason } = req.body || {};
   const details = typeof req.body?.details === "string" ? req.body.details.trim() : "";
-  const targets = { user: User, post: Post, project: Project };
   if (
-    !Object.prototype.hasOwnProperty.call(targets, targetType) ||
+    !["user", "post", "project", "comment"].includes(targetType) ||
     !mongoose.isValidObjectId(targetId) ||
     !isNonEmptyString(reason, 100) ||
     details.length > 1000
@@ -1632,7 +1692,17 @@ app.post("/api/reports", requireUser, async (req, res, next) => {
     return res.status(400).json({ message: "Şikâyet bilgilerini kontrol edin." });
   }
   try {
-    const target = await targets[targetType].findById(targetId).select("_id");
+    let target;
+    if (targetType === "comment") {
+      const [post, project] = await Promise.all([
+        Post.exists({ "comments._id": targetId }),
+        Project.exists({ "comments._id": targetId }),
+      ]);
+      target = post || project ? { _id: targetId } : null;
+    } else {
+      const targetModel = { user: User, post: Post, project: Project }[targetType];
+      target = await targetModel.findById(targetId).select("_id");
+    }
     if (!target) return res.status(404).json({ message: "Şikâyet edilen içerik bulunamadı." });
     const report = await Report.create({
       reporter: req.userId,
@@ -1648,6 +1718,12 @@ app.post("/api/reports", requireUser, async (req, res, next) => {
 });
 
 app.use((error, _req, res, _next) => {
+  if (error instanceof multer.MulterError) {
+    const message = error.code === "LIMIT_FILE_SIZE"
+      ? "Profil fotoğrafı 3 MB sınırını aşamaz."
+      : "Dosya yükleme isteği geçersiz.";
+    return res.status(400).json({ message });
+  }
   if (error.code === 11000) {
     return res.status(409).json({ message: "Bu e-posta veya kullanıcı adı zaten kullanılıyor." });
   }

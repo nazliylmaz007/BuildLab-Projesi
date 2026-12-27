@@ -4,6 +4,7 @@ import 'api.dart';
 import 'app_theme.dart';
 import 'main.dart' show MeslekDetaySayfasi, meslekler;
 import 'araclar_screen.dart';
+import 'moderasyon_screen.dart';
 import 'yorumlar_ve_begenmeler_screen.dart';
 
 /// Keşfet Ekranı
@@ -70,6 +71,46 @@ class _KesfetScreenState extends State<KesfetScreen> {
           post['likesCount'] = result['likesCount'];
         });
       }
+    } on KariyerApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
+    }
+  }
+
+  Future<void> _blockAuthor(String? userId) async {
+    if (userId == null || userId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Kullanıcı sunucuda bulunamadı.')),
+      );
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Kullanıcıyı engelle?'),
+        content: const Text('Bu kişinin profil ve içerikleri gizlenecek.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('İptal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Engelle'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await KariyerApi.blockUser(userId, blocked: true);
+      if (!mounted) return;
+      await _loadPosts();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Kullanıcı engellendi.')));
     } on KariyerApiException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -211,12 +252,49 @@ class _KesfetScreenState extends State<KesfetScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        name,
-                        style: TextStyle(
-                          color: AppColors.yaziAna,
-                          fontWeight: FontWeight.bold,
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              name,
+                              style: TextStyle(
+                                color: AppColors.yaziAna,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            onSelected: (action) {
+                              final postId = post['_id']?.toString();
+                              final userId = user['_id']?.toString();
+                              if (action == 'report' &&
+                                  postId != null &&
+                                  postId.isNotEmpty) {
+                                Navigator.push<void>(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => SikayetEtScreen(
+                                      targetType: 'post',
+                                      targetId: postId,
+                                    ),
+                                  ),
+                                );
+                              } else if (action == 'block') {
+                                _blockAuthor(userId);
+                              }
+                            },
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: 'report',
+                                child: Text('Şikâyet Et'),
+                              ),
+                              PopupMenuItem(
+                                value: 'block',
+                                child: Text('Kullanıcıyı Engelle'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -314,6 +392,37 @@ class _ProjelerScreenState extends State<ProjelerScreen> {
     );
     if (created == true) {
       _loadProjects();
+    }
+  }
+
+  Future<void> _blockOwner(String? userId) async {
+    if (userId == null || userId.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Kullanıcıyı engelle?'),
+        content: const Text('Bu kişinin profil ve içerikleri gizlenecek.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('İptal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Engelle'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await KariyerApi.blockUser(userId, blocked: true);
+      if (mounted) await _loadProjects();
+    } on KariyerApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
     }
   }
 
@@ -429,6 +538,37 @@ class _ProjelerScreenState extends State<ProjelerScreen> {
                           : const [],
                       begeni: (project['likes'] as List?)?.length ?? 0,
                       yorum: (project['comments'] as List?)?.length ?? 0,
+                      actions: PopupMenuButton<String>(
+                        onSelected: (action) {
+                          final projectId = project['_id']?.toString();
+                          final ownerId = ownerMap['_id']?.toString();
+                          if (action == 'report' &&
+                              projectId != null &&
+                              projectId.isNotEmpty) {
+                            Navigator.push<void>(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => SikayetEtScreen(
+                                  targetType: 'project',
+                                  targetId: projectId,
+                                ),
+                              ),
+                            );
+                          } else if (action == 'block') {
+                            _blockOwner(ownerId);
+                          }
+                        },
+                        itemBuilder: (_) => const [
+                          PopupMenuItem(
+                            value: 'report',
+                            child: Text('Şikâyet Et'),
+                          ),
+                          PopupMenuItem(
+                            value: 'block',
+                            child: Text('Kullanıcıyı Engelle'),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 }),
@@ -536,9 +676,8 @@ class _ProjeDetayScreenState extends State<ProjeDetayScreen> {
       });
     } on KariyerApiException catch (error) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
       }
     } finally {
       if (mounted) setState(() => _isLiking = false);
@@ -613,9 +752,8 @@ class _ProjeDetayScreenState extends State<ProjeDetayScreen> {
                       onPressed: () => Navigator.push<void>(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => YorumlarScreen(
-                            projectId: widget.projectId,
-                          ),
+                          builder: (_) =>
+                              YorumlarScreen(projectId: widget.projectId),
                         ),
                       ),
                       icon: const Icon(Icons.comment_outlined),
@@ -762,6 +900,7 @@ Widget _projeKarti({
   required List<String> etiketler,
   required int begeni,
   required int yorum,
+  required Widget actions,
 }) {
   return Container(
     padding: const EdgeInsets.all(14),
@@ -799,6 +938,7 @@ Widget _projeKarti({
                       fontSize: 14,
                     ),
                   ),
+                  actions,
                   Text(
                     rol,
                     style: TextStyle(

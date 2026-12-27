@@ -15,10 +15,10 @@ if (releaseKeyPropertiesFile.exists()) {
 val configuredApplicationId = System.getenv("BUILDLAB_APPLICATION_ID")
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
-    ?: "com.example.kariyer_app"
+    ?: "com.buildlab.app"
 
 android {
-    namespace = "com.example.kariyer_app"
+    namespace = "com.buildlab.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -67,7 +67,6 @@ android {
 val verifyPlayReleaseConfig = tasks.register("verifyPlayReleaseConfig") {
     doLast {
         if (
-            configuredApplicationId == "com.example.kariyer_app" ||
             configuredApplicationId == "com.kurulusunuz.buildlab" ||
             !Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
                 .matches(configuredApplicationId)

@@ -64,6 +64,53 @@ class _AyarlarScreenState extends State<AyarlarScreen> {
     }
   }
 
+  Future<void> _openLegalDocument(String title, String text) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.kartYuzey,
+      builder: (context) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: TextStyle(
+                  color: AppColors.yaziAna,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Text(
+                    text,
+                    style: TextStyle(
+                      color: AppColors.yaziIkincil,
+                      height: 1.45,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('Kapat'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -212,6 +259,34 @@ class _AyarlarScreenState extends State<AyarlarScreen> {
               );
             }),
           ]),
+          const SizedBox(height: 16),
+          _heading('YASAL'),
+          _card([
+            _row(Icons.privacy_tip_outlined, 'Gizlilik Politikası', () {
+              _openLegalDocument(
+                'Gizlilik Politikası',
+                'Bu bölüm uygulamanın topladığı ve kullandığı veriler, kullanım amaçları, saklama süreleri, paylaşım koşulları ve kullanıcı başvuru yöntemleri hakkında bilgi vermelidir. '
+                    'Resmî yayın öncesinde BuildLab veri sorumlusu ve iletişim bilgileriyle güncel, eksiksiz politika metni eklenmelidir.',
+              );
+            }),
+            _divider(),
+            _row(Icons.description_outlined, 'Kullanım Koşulları ve Topluluk Kuralları', () {
+              _openLegalDocument(
+                'Kullanım Koşulları ve Topluluk Kuralları',
+                'BuildLab üzerinde paylaşılan içerikler yasalara uygun olmalı; taciz, nefret söylemi, spam, yanıltıcı içerik ve izinsiz paylaşımlar içermemelidir. '
+                    'Kullanıcılar uygunsuz içerikleri şikâyet edebilir ve hesapları engelleyebilir. '
+                    'Yayın öncesinde hizmet kapsamı, kullanıcı sorumlulukları, yaptırımlar ve itiraz süreçlerini içeren nihai koşullar eklenmelidir.',
+              );
+            }),
+            _divider(),
+            _row(Icons.gavel_outlined, 'KVKK Aydınlatma Metni', () {
+              _openLegalDocument(
+                'KVKK Aydınlatma Metni',
+                'Bu metin; veri sorumlusunun kimliği, kişisel verilerin işlenme amaçları ve hukuki sebepleri, aktarım yapılan taraflar, toplama yöntemi, saklama süresi ve ilgili kişi haklarını açıklamalıdır. '
+                    'Veri sorumlusu ve başvuru iletişim bilgileri belirlenerek yayın öncesinde tamamlanmalıdır.',
+              );
+            }),
+          ]),
           const SizedBox(height: 20),
           OutlinedButton.icon(
             onPressed: () async {
@@ -252,7 +327,7 @@ class _AyarlarScreenState extends State<AyarlarScreen> {
               size: 18,
             ),
             label: const Text(
-              'Hesabı Sil',
+              'Hesabımı Kalıcı Olarak Sil',
               style: TextStyle(fontWeight: FontWeight.w600),
             ),
             style: ElevatedButton.styleFrom(

@@ -1255,7 +1255,9 @@ class _TakipListesiScreenState extends State<TakipListesiScreen> {
                       Navigator.push(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => const SikayetEtScreen(),
+                          builder: (_) => SikayetEtScreen(
+                            targetId: kisi['id']?.toString(),
+                          ),
                         ),
                       );
                     } else {

@@ -1,4 +1,4 @@
-package com.example.kariyer_app
+package com.buildlab.app
 
 import io.flutter.embedding.android.FlutterActivity
 

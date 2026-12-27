@@ -195,7 +195,7 @@ class KariyerApi {
     );
   }
 
-  static Future<void> deleteAccount({required String password}) async {
+  static Future<void> deleteAccount({String password = ''}) async {
     await _request(
       'DELETE',
       '/api/settings/account',

@@ -4,6 +4,7 @@ import 'api.dart';
 import 'alt_menu.dart';
 import 'app_theme.dart';
 import 'kullanici_profili_screen.dart';
+import 'moderasyon_screen.dart';
 
 /// 7. Yorumlar ve Yorum Yanıtlama Ekranı
 class YorumlarScreen extends StatefulWidget {
@@ -60,6 +61,7 @@ class _YorumlarScreenState extends State<YorumlarScreen> {
           final username = user['username']?.toString() ?? 'Kullanıcı';
           final fullName = user['fullName']?.toString() ?? username;
           loaded.add({
+            'commentId': comment['_id']?.toString(),
             'userId': user['_id']?.toString(),
             'kullanici': username,
             'adSoyad': fullName,
@@ -122,6 +124,69 @@ class _YorumlarScreenState extends State<YorumlarScreen> {
       }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
+    }
+  }
+
+  Future<void> _moderateComment(
+    Map<String, dynamic> item,
+    String action,
+  ) async {
+    final userId = item['userId']?.toString();
+    final commentId = item['commentId']?.toString();
+    if (action == 'report') {
+      if (commentId == null || commentId.isEmpty) return;
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SikayetEtScreen(
+            targetType: 'comment',
+            targetId: commentId,
+            contextDetails: 'Yorum: ${item['yorum']}',
+          ),
+        ),
+      );
+      return;
+    }
+
+    if (userId == null || userId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Kullanıcı sunucuda bulunamadı.')),
+      );
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Kullanıcıyı engelle?'),
+        content: const Text('Bu kişinin profil ve içerikleri gizlenecek.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('İptal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Engelle'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await KariyerApi.blockUser(userId, blocked: true);
+      if (!mounted) return;
+      setState(
+        () => _yorumlar.removeWhere(
+          (comment) => comment['userId']?.toString() == userId,
+        ),
+      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Kullanıcı engellendi.')));
+    } on KariyerApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
     }
   }
 
@@ -400,6 +465,20 @@ class _YorumlarScreenState extends State<YorumlarScreen> {
                               kullanici: item['kullanici'] as String,
                               yorum: item['yorum'] as String,
                               zaman: item['zaman'] as String,
+                              trailingAction: PopupMenuButton<String>(
+                                onSelected: (action) =>
+                                    _moderateComment(item, action),
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(
+                                    value: 'report',
+                                    child: Text('Şikâyet Et'),
+                                  ),
+                                  PopupMenuItem(
+                                    value: 'block',
+                                    child: Text('Kullanıcıyı Engelle'),
+                                  ),
+                                ],
+                              ),
                               onProfileTap: () => Navigator.push(
                                 context,
                                 MaterialPageRoute(
@@ -486,6 +565,7 @@ class _YorumSatiri extends StatelessWidget {
   final String yorum;
   final String zaman;
   final VoidCallback onProfileTap;
+  final Widget? trailingAction;
 
   const _YorumSatiri({
     required this.kisaltma,
@@ -493,6 +573,7 @@ class _YorumSatiri extends StatelessWidget {
     required this.yorum,
     required this.zaman,
     required this.onProfileTap,
+    this.trailingAction,
   });
 
   @override
@@ -552,6 +633,7 @@ class _YorumSatiri extends StatelessWidget {
                       fontSize: 11,
                     ),
                   ),
+                  if (trailingAction != null) trailingAction!,
                 ],
               ),
             ],
