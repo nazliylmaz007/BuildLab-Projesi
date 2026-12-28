@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 class KariyerApi {
   KariyerApi._();
@@ -26,9 +29,7 @@ class KariyerApi {
   }
 
   static Future<Map<String, dynamic>> startGithubLogin() async {
-    return _asMap(
-      await _request('POST', '/api/auth/github/device'),
-    );
+    return _asMap(await _request('POST', '/api/auth/github/device'));
   }
 
   static Future<Map<String, dynamic>> pollGithubLogin({
@@ -81,9 +82,7 @@ class KariyerApi {
   }
 
   static Future<Map<String, dynamic>> settings() async {
-    return _asMap(
-      await _request('GET', '/api/settings', authenticated: true),
-    );
+    return _asMap(await _request('GET', '/api/settings', authenticated: true));
   }
 
   static Future<Map<String, dynamic>> updateAppearance(
@@ -126,8 +125,10 @@ class KariyerApi {
   }
 
   static Future<Map<String, dynamic>> uploadAvatar({
-    required String path,
+    String? path,
+    Uint8List? bytes,
     required String fileName,
+    String mimeType = 'image/jpeg',
   }) async {
     final token = await _readToken();
     if (token == null) {
@@ -136,22 +137,33 @@ class KariyerApi {
 
     late final http.Response response;
     try {
-      final request = http.MultipartRequest(
-        'POST',
-        _endpoint('/api/users/me/avatar'),
-      )
-        ..headers['Authorization'] = 'Bearer $token'
-        ..files.add(await http.MultipartFile.fromPath(
-          'avatar',
-          path,
-          filename: fileName,
-        ));
+      if (bytes == null && (path == null || path.isEmpty)) {
+        throw const KariyerApiException('Profil fotoğrafı okunamadı.');
+      }
+      final avatarFile = bytes != null
+          ? http.MultipartFile.fromBytes(
+              'avatar',
+              bytes,
+              filename: fileName,
+              contentType: MediaType.parse(mimeType),
+            )
+          : await http.MultipartFile.fromPath(
+              'avatar',
+              path!,
+              filename: fileName,
+            );
+      final request =
+          http.MultipartRequest('POST', _endpoint('/api/users/me/avatar'))
+            ..headers['Authorization'] = 'Bearer $token'
+            ..files.add(avatarFile);
       final streamed = await _client
           .send(request)
           .timeout(const Duration(seconds: 30));
       response = await http.Response.fromStream(streamed);
     } on TimeoutException {
-      throw const KariyerApiException('Fotoğraf yüklemesi zaman aşımına uğradı.');
+      throw const KariyerApiException(
+        'Fotoğraf yüklemesi zaman aşımına uğradı.',
+      );
     } on http.ClientException {
       throw const KariyerApiException('Fotoğraf sunucuya yüklenemedi.');
     }
@@ -188,10 +200,7 @@ class KariyerApi {
       'PUT',
       '/api/settings/password',
       authenticated: true,
-      body: {
-        'currentPassword': currentPassword,
-        'newPassword': newPassword,
-      },
+      body: {'currentPassword': currentPassword, 'newPassword': newPassword},
     );
   }
 
@@ -263,6 +272,15 @@ class KariyerApi {
     return _asList(await _request('GET', '/api/posts', authenticated: true));
   }
 
+  static Future<List<Map<String, dynamic>>> users({String? search}) async {
+    final query = search == null || search.trim().isEmpty
+        ? ''
+        : '?search=${Uri.encodeQueryComponent(search.trim())}';
+    return _asList(
+      await _request('GET', '/api/users$query', authenticated: true),
+    );
+  }
+
   static Future<Map<String, dynamic>> post(String postId) async {
     return _asMap(
       await _request(
@@ -322,6 +340,14 @@ class KariyerApi {
     );
   }
 
+  static Future<void> deletePostComment(String postId, String commentId) async {
+    await _request(
+      'DELETE',
+      '/api/posts/${Uri.encodeComponent(postId)}/comments/${Uri.encodeComponent(commentId)}',
+      authenticated: true,
+    );
+  }
+
   static Future<List<Map<String, dynamic>>> projects({String? search}) async {
     final query = search == null || search.trim().isEmpty
         ? ''
@@ -355,15 +381,28 @@ class KariyerApi {
     );
   }
 
-  static Future<void> addProjectComment(
+  static Future<Map<String, dynamic>> addProjectComment(
     String projectId, {
     required String text,
   }) async {
+    return _asMap(
+      await _request(
+        'POST',
+        '/api/projects/${Uri.encodeComponent(projectId)}/comments',
+        authenticated: true,
+        body: {'text': text},
+      ),
+    );
+  }
+
+  static Future<void> deleteProjectComment(
+    String projectId,
+    String commentId,
+  ) async {
     await _request(
-      'POST',
-      '/api/projects/${Uri.encodeComponent(projectId)}/comments',
+      'DELETE',
+      '/api/projects/${Uri.encodeComponent(projectId)}/comments/${Uri.encodeComponent(commentId)}',
       authenticated: true,
-      body: {'text': text},
     );
   }
 
@@ -415,6 +454,14 @@ class KariyerApi {
         authenticated: true,
         body: {'content': content},
       ),
+    );
+  }
+
+  static Future<void> deleteMessage(String messageId) async {
+    await _request(
+      'DELETE',
+      '/api/messages/${Uri.encodeComponent(messageId)}',
+      authenticated: true,
     );
   }
 
@@ -520,14 +567,21 @@ class KariyerApi {
     }
 
     final localHosts = {'localhost', '127.0.0.1', '10.0.2.2'};
+    final resolvedBaseUrl =
+        kDebugMode &&
+            defaultTargetPlatform == TargetPlatform.android &&
+            (baseUrl.host == 'localhost' || baseUrl.host == '127.0.0.1')
+        ? baseUrl.replace(host: '10.0.2.2')
+        : baseUrl;
     final isLocalHttp =
-        baseUrl.scheme == 'http' && localHosts.contains(baseUrl.host);
-    if (baseUrl.scheme != 'https' && !isLocalHttp) {
+        resolvedBaseUrl.scheme == 'http' &&
+        localHosts.contains(resolvedBaseUrl.host);
+    if (resolvedBaseUrl.scheme != 'https' && !isLocalHttp) {
       throw const KariyerApiException(
         'API adresi üretimde HTTPS kullanmalıdır.',
       );
     }
-    return baseUrl.resolve(path);
+    return resolvedBaseUrl.resolve(path);
   }
 
   static Future<Map<String, dynamic>> _saveSession(dynamic response) async {

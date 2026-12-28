@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -44,7 +45,7 @@ class _AyarlarScreenState extends State<AyarlarScreen> {
     if (choice == null || !mounted) return;
     final image = await pickMedia(context, choice);
     if (image == null || !mounted) return;
-    if (image.path.isEmpty) {
+    if (!kIsWeb && image.path.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Seçilen fotoğraf açılamadı.')),
       );
@@ -52,8 +53,10 @@ class _AyarlarScreenState extends State<AyarlarScreen> {
     }
     try {
       final user = await KariyerApi.uploadAvatar(
-        path: image.path,
+        path: kIsWeb ? null : image.path,
+        bytes: image.bytes,
         fileName: image.name,
+        mimeType: image.mimeType,
       );
       if (mounted) setState(() => _user = {..._user, ...user});
     } on KariyerApiException catch (error) {
@@ -152,7 +155,11 @@ class _AyarlarScreenState extends State<AyarlarScreen> {
                             KariyerApi.mediaUrl(_user['avatarUrl'] as String),
                           )
                         : null,
-                    onForegroundImageError: (_, _) {},
+                    onForegroundImageError:
+                        (_user['avatarUrl'] is String &&
+                            (_user['avatarUrl'] as String).isNotEmpty)
+                        ? (_, _) {}
+                        : null,
                     child: Text(
                       (_user['fullName']?.toString().isNotEmpty ?? false)
                           ? _user['fullName'].toString()[0].toUpperCase()

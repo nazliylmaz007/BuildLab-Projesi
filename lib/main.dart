@@ -1,8 +1,13 @@
-import 'package:flutter/material.dart';
+import 'dart:convert';
 
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'api.dart';
 import 'app_theme.dart';
 import 'auth_gate.dart';
 import 'bildirim_servisi.dart';
+import 'kullanici_profili_screen.dart';
 
 void main() {
   runApp(const KariyerApp());
@@ -13,6 +18,52 @@ Color get inkColor => AppColors.yaziAna;
 Color get mutedColor => AppColors.yaziIkincil;
 Color get primaryColor => AppColors.anaRenk;
 const Color editorColor = Color(0xFF061A49);
+
+String _normalizeRoleSearch(String value) => value
+    .toLowerCase()
+    .replaceAll('\u0307', '')
+    .replaceAll('ı', 'i')
+    .replaceAll('ğ', 'g')
+    .replaceAll('ü', 'u')
+    .replaceAll('ş', 's')
+    .replaceAll('ö', 'o')
+    .replaceAll('ç', 'c');
+
+String kariyerYorumDeposuAnahtari(String roleName) =>
+    'career_comments_${Uri.encodeComponent(roleName.toLowerCase())}';
+
+int kariyerEkYorumSayisi(List<Map<String, dynamic>> comments) {
+  var count = 0;
+  for (final comment in comments) {
+    if (comment['isSample'] != true) count++;
+    final replies = comment['replies'];
+    if (replies is List) {
+      count += kariyerEkYorumSayisi(
+        replies.whereType<Map>().map((reply) => Map<String, dynamic>.from(reply)).toList(),
+      );
+    }
+  }
+  return count;
+}
+
+Future<int> kariyerRolYorumSayisi(Meslek meslek) async {
+  final preferences = await SharedPreferences.getInstance();
+  final encoded = preferences.getString(
+    kariyerYorumDeposuAnahtari(meslek.ad),
+  );
+  if (encoded == null) return meslek.yorum;
+  try {
+    final decoded = jsonDecode(encoded);
+    if (decoded is! List) return meslek.yorum;
+    final comments = decoded
+        .whereType<Map>()
+        .map((comment) => Map<String, dynamic>.from(comment))
+        .toList();
+    return meslek.yorum + kariyerEkYorumSayisi(comments);
+  } on FormatException {
+    return meslek.yorum;
+  }
+}
 
 class KariyerApp extends StatelessWidget {
   const KariyerApp({super.key});
@@ -166,6 +217,36 @@ const List<Meslek> meslekler = [
     kategori: 'Yazılım',
     ikon: Icons.security_rounded,
   ),
+  Meslek(
+    ad: 'Java Geliştirici',
+    aciklama: 'Java ile güvenilir uygulamalar geliştiren yazılımcı',
+    detay: 'Java Geliştirici; kurumsal uygulamalar, servisler ve araçlar geliştirir. Kodun okunabilirliğine, test edilebilirliğine ve JVM üzerinde tutarlı çalışmasına önem verir.',
+    gunlukIs: 'Java bileşenleri geliştirme, hata ayıklama, test yazma ve ekipteki API/ürün ihtiyaçlarını uygulamaya dönüştürme.',
+    yorum: 0,
+    kategori: 'Yazılım',
+    ikon: Icons.coffee_outlined,
+    teknolojiler: ['Java', 'JVM', 'JUnit', 'Maven'],
+    labBaslik: 'Java ile alan hesabı',
+    labSenaryo: 'Bir ölçüm uygulaması iki tam sayıdan dikdörtgen alanını hesaplayacak. Mevcut metot gövdesi eksik.',
+    labGorev: 'alan metodunu en ve boy değerlerinin çarpımını döndürecek şekilde tamamla; main içinde örnek sonucu yazdır.',
+    labBaslangic: 'public class Main {\n  static int alan(int en, int boy) {\n    // TODO: alanı döndür\n  }\n\n  public static void main(String[] args) {\n    System.out.println(alan(4, 3));\n  }\n}',
+    labKontrol: ['return en * boy', 'system.out.println', 'alan(4, 3)'],
+  ),
+  Meslek(
+    ad: 'Backend Geliştirici',
+    aciklama: 'Sunucu tarafı servis ve API geliştirme uzmanı',
+    detay: 'Backend Geliştirici; istemcilerle veri depoları arasındaki servisleri tasarlar. API güvenliği, veri doğrulama, hata yönetimi ve servislerin sürdürülebilir çalışmasını gözetir.',
+    gunlukIs: 'API uç noktaları geliştirme, istekleri doğrulama, veri tabanı işlemlerini düzenleme, test ve hata kayıtlarını inceleme.',
+    yorum: 0,
+    kategori: 'Yazılım',
+    ikon: Icons.dns_outlined,
+    teknolojiler: ['Java', 'Spring Boot', 'REST API', 'SQL'],
+    labBaslik: 'Güvenli API isteği doğrulama',
+    labSenaryo: 'Bir kayıt uç noktası boş bir e-posta alıyor ve bunu veri tabanına yazmaya çalışıyor. İstemciye anlaşılır hata dönmeli, geçersiz kayıt saklanmamalı.',
+    labGorev: 'Gerekli alanları kontrol et, geçersiz istek için 400 yanıtı öner ve veri tabanı yazımından önce doğrulamayı açıkla.',
+    labBaslangic: 'Doğrulama koşulu:\nHatalı istek yanıtı:\nVeri tabanına yazma koşulu:\n',
+    labKontrol: ['boş', '400', 'doğrula', 'geçerli'],
+  ),
 ];
 
 class KariyerKesfetSayfasi extends StatefulWidget {
@@ -178,12 +259,31 @@ class KariyerKesfetSayfasi extends StatefulWidget {
 class _KariyerKesfetSayfasiState extends State<KariyerKesfetSayfasi> {
   String _kategori = 'Tümü';
   String _arama = '';
+  Map<String, int> _yorumSayilari = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _yorumSayilariniYukle();
+  }
+
+  Future<void> _yorumSayilariniYukle() async {
+    final counts = <String, int>{};
+    for (final meslek in meslekler) {
+      counts[meslek.ad] = await kariyerRolYorumSayisi(meslek);
+    }
+    if (mounted) setState(() => _yorumSayilari = counts);
+  }
 
   List<Meslek> get _gorunenMeslekler => meslekler.where((meslek) {
     final kategoriUygun = _kategori == 'Tümü' || meslek.kategori == _kategori;
     final aramaUygun =
-        meslek.ad.toLowerCase().contains(_arama.toLowerCase()) ||
-        meslek.aciklama.toLowerCase().contains(_arama.toLowerCase());
+        _normalizeRoleSearch(meslek.ad).contains(
+          _normalizeRoleSearch(_arama),
+        ) ||
+        _normalizeRoleSearch(meslek.aciklama).contains(
+          _normalizeRoleSearch(_arama),
+        );
     return kategoriUygun && aramaUygun;
   }).toList();
 
@@ -200,6 +300,7 @@ class _KariyerKesfetSayfasiState extends State<KariyerKesfetSayfasi> {
                 height: 38,
                 child: TextField(
                   onChanged: (value) => setState(() => _arama = value),
+                  onSubmitted: (value) => setState(() => _arama = value),
                   decoration: InputDecoration(
                     hintText: 'Rol ve meslek ara...',
                     hintStyle: const TextStyle(
@@ -304,13 +405,18 @@ class _KariyerKesfetSayfasiState extends State<KariyerKesfetSayfasi> {
                         final meslek = _gorunenMeslekler[index];
                         return _MeslekSatiri(
                           meslek: meslek,
-                          onTap: () => Navigator.push(
-                            context,
-                            MaterialPageRoute<void>(
-                              builder: (_) =>
-                                  MeslekDetaySayfasi(meslek: meslek),
-                            ),
-                          ),
+                          yorumSayisi:
+                              _yorumSayilari[meslek.ad] ?? meslek.yorum,
+                          onTap: () async {
+                            await Navigator.push<void>(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    MeslekDetaySayfasi(meslek: meslek),
+                              ),
+                            );
+                            await _yorumSayilariniYukle();
+                          },
                         );
                       },
                     ),
@@ -356,9 +462,14 @@ class _BaslikCubugu extends StatelessWidget {
 }
 
 class _MeslekSatiri extends StatelessWidget {
-  const _MeslekSatiri({required this.meslek, required this.onTap});
+  const _MeslekSatiri({
+    required this.meslek,
+    required this.yorumSayisi,
+    required this.onTap,
+  });
 
   final Meslek meslek;
+  final int yorumSayisi;
   final VoidCallback onTap;
 
   @override
@@ -401,7 +512,7 @@ class _MeslekSatiri extends StatelessWidget {
                     ),
                     const SizedBox(height: 7),
                     Text(
-                      '${meslek.yorum} yorum',
+                      '$yorumSayisi yorum',
                       style: const TextStyle(
                         fontSize: 11,
                         color: Color(0xFF909090),
@@ -419,13 +530,366 @@ class _MeslekSatiri extends StatelessWidget {
   }
 }
 
-class MeslekDetaySayfasi extends StatelessWidget {
+class MeslekDetaySayfasi extends StatefulWidget {
   const MeslekDetaySayfasi({super.key, required this.meslek});
 
   final Meslek meslek;
 
   @override
+  State<MeslekDetaySayfasi> createState() => _MeslekDetaySayfasiState();
+}
+
+class _MeslekDetaySayfasiState extends State<MeslekDetaySayfasi> {
+  final List<Map<String, dynamic>> _comments = [];
+  final _commentController = TextEditingController();
+  final _commentFocusNode = FocusNode();
+  String _currentUserName = 'Sen';
+  String _currentUsername = 'sen';
+  String? _currentUserId;
+  String? _replyTargetId;
+  bool _isSavingComment = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadCurrentUser();
+    _loadComments();
+  }
+
+  @override
+  void dispose() {
+    _commentController.dispose();
+    _commentFocusNode.dispose();
+    super.dispose();
+  }
+
+  String get _commentsKey => kariyerYorumDeposuAnahtari(widget.meslek.ad);
+
+  List<Map<String, dynamic>> _defaultComments() => [
+    {
+      'id': 'sample-ahmet',
+      'name': 'Ahmet Yılmaz',
+      'username': 'ahmetyilmaz',
+      'userId': null,
+      'title': '3 yıllık deneyim',
+      'text':
+          'Bu alanda düzenli pratik yapmak ve öğrendiklerini küçük projelerde denemek gelişimi hızlandırıyor.',
+      'time': '2 gün önce',
+      'isSample': true,
+      'isLiked': false,
+      'likesCount': 0,
+      'replies': <Map<String, dynamic>>[],
+    },
+    {
+      'id': 'sample-elif',
+      'name': 'Elif Kaya',
+      'username': 'elifkaya',
+      'userId': null,
+      'title': 'Yeni mezun',
+      'text':
+          'Temelleri sağlam öğrenmek ve geri bildirim alarak çalışmaları geliştirmek çok faydalı.',
+      'time': '5 gün önce',
+      'isSample': true,
+      'isLiked': false,
+      'likesCount': 0,
+      'replies': <Map<String, dynamic>>[],
+    },
+  ];
+
+  Map<String, dynamic> _normalizeStoredComment(Map comment) {
+    final normalized = Map<String, dynamic>.from(comment);
+    final replies = normalized['replies'];
+    normalized['replies'] = replies is List
+        ? replies
+            .whereType<Map>()
+            .map(_normalizeStoredComment)
+            .toList()
+        : <Map<String, dynamic>>[];
+    return normalized;
+  }
+
+  Map<String, dynamic>? _findComment(
+    String id,
+    List<Map<String, dynamic>> comments,
+  ) {
+    for (final comment in comments) {
+      if (comment['id']?.toString() == id) return comment;
+      final replies = comment['replies'] as List? ?? const [];
+      for (final reply in replies.whereType<Map<String, dynamic>>()) {
+        final found = _findComment(id, [reply]);
+        if (found != null) return found;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _loadComments() async {
+    final preferences = await SharedPreferences.getInstance();
+    final encoded = preferences.getString(_commentsKey);
+    List<Map<String, dynamic>> loaded = _defaultComments();
+    if (encoded != null) {
+      try {
+        final decoded = jsonDecode(encoded);
+        if (decoded is List) {
+          loaded = decoded
+              .whereType<Map>()
+              .map(_normalizeStoredComment)
+              .toList();
+        }
+      } on FormatException {
+        await preferences.remove(_commentsKey);
+      }
+    }
+    if (mounted) setState(() {
+      _comments
+        ..clear()
+        ..addAll(loaded);
+    });
+  }
+
+  Future<void> _loadCurrentUser() async {
+    try {
+      final user = await KariyerApi.currentUser();
+      if (!mounted) return;
+      setState(() {
+        _currentUserId = user['_id']?.toString();
+        _currentUserName =
+            user['fullName']?.toString() ??
+            user['username']?.toString() ??
+            'Sen';
+        _currentUsername = user['username']?.toString() ?? 'sen';
+      });
+    } on KariyerApiException catch (error) {
+      debugPrint('[Kariyer] Kullanıcı adı alınamadı: ${error.message}');
+    }
+  }
+
+  Future<bool> _persistComments() async {
+    final preferences = await SharedPreferences.getInstance();
+    final saved = await preferences.setString(
+      _commentsKey,
+      jsonEncode(_comments),
+    );
+    if (!saved && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Yorum değişikliği kaydedilemedi.')),
+      );
+    }
+    return saved;
+  }
+
+  bool _removeRoleComment(String id, List<Map<String, dynamic>> comments) {
+    final index = comments.indexWhere(
+      (comment) => comment['id']?.toString() == id,
+    );
+    if (index >= 0) {
+      comments.removeAt(index);
+      return true;
+    }
+    for (final comment in comments) {
+      final replies = (comment['replies'] as List? ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .toList();
+      if (_removeRoleComment(id, replies)) {
+        comment['replies'] = replies;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<void> _moderateRoleComment(
+    Map<String, dynamic> comment,
+    String action,
+  ) async {
+    if (action == 'delete') {
+      if (comment['isSample'] == true ||
+          comment['userId']?.toString() != _currentUserId) {
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Yorumu sil?'),
+          content: const Text('Bu yorum kalıcı olarak silinecek.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('İptal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Yorumu Sil'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final before = jsonEncode(_comments);
+      final id = comment['id']?.toString();
+      if (id == null) return;
+      setState(() => _removeRoleComment(id, _comments));
+      if (!await _persistComments()) {
+        try {
+          final previous = (jsonDecode(before) as List)
+              .whereType<Map>()
+              .map(_normalizeStoredComment)
+              .toList();
+          if (mounted) {
+            setState(() {
+              _comments
+                ..clear()
+                ..addAll(previous);
+            });
+          }
+        } on FormatException {
+          debugPrint('[Kariyer] Silinen yorum geri yüklenemedi.');
+        }
+        return;
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Yorum silindi.')),
+        );
+      }
+      return;
+    }
+
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('Yorumu şikâyet et'),
+        children: [
+          for (final reason in const [
+            'Spam',
+            'Hakaret/Uygunsuz içerik',
+            'Yanıltıcı bilgi',
+          ])
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, reason),
+              child: Text(reason),
+            ),
+        ],
+      ),
+    );
+    if (reason != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Şikayetiniz alındı.')),
+      );
+    }
+  }
+
+  Future<void> _toggleCommentLike(String commentId) async {
+    final target = _findComment(commentId, _comments);
+    final comment = target;
+    if (comment == null) return;
+    setState(() {
+      final liked = comment['isLiked'] == true;
+      comment['isLiked'] = !liked;
+      comment['likesCount'] =
+          ((comment['likesCount'] as num?)?.toInt() ?? 0) + (liked ? -1 : 1);
+    });
+    await _persistComments();
+  }
+
+  void _startReply(Map<String, dynamic> comment) {
+    setState(() => _replyTargetId = comment['id']?.toString());
+    _commentController.text = '@${comment['username'] ?? 'kullanici'} ';
+    _commentController.selection = TextSelection.collapsed(
+      offset: _commentController.text.length,
+    );
+    _commentFocusNode.requestFocus();
+  }
+
+  Future<void> _submitComment(String text) async {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return;
+    setState(() => _isSavingComment = true);
+    final replyTarget = _replyTargetId;
+    if (replyTarget != null) {
+      final parent = _findComment(replyTarget, _comments);
+      if (parent == null) {
+        setState(() {
+          _replyTargetId = null;
+          _isSavingComment = false;
+        });
+        return;
+      }
+      final mention = '@${parent['username'] ?? ''}';
+      final replyText = trimmed.startsWith(mention)
+          ? trimmed.substring(mention.length).trim()
+          : trimmed;
+      if (replyText.isNotEmpty) {
+        final replies = parent['replies'] as List<dynamic>;
+        replies.add({
+          'id': 'reply-${DateTime.now().microsecondsSinceEpoch}',
+          'name': _currentUserName,
+          'username': _currentUsername,
+          'userId': _currentUserId,
+          'title': 'BuildLab kullanıcısı',
+          'text': replyText,
+          'time': 'Şimdi',
+          'isLiked': false,
+          'likesCount': 0,
+          'replies': <Map<String, dynamic>>[],
+        });
+        parent['replies'] = replies;
+      }
+    } else {
+      _comments.insert(0, {
+        'id': 'comment-${DateTime.now().microsecondsSinceEpoch}',
+        'name': _currentUserName,
+        'username': _currentUsername,
+        'userId': _currentUserId,
+        'title': 'BuildLab kullanıcısı',
+        'text': trimmed,
+        'time': 'Şimdi',
+        'isSample': false,
+        'isLiked': false,
+        'likesCount': 0,
+        'replies': <Map<String, dynamic>>[],
+      });
+    }
+    setState(() {
+      _replyTargetId = null;
+      _isSavingComment = false;
+      _commentController.clear();
+    });
+    await _persistComments();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(replyTarget == null ? 'Yorumun eklendi.' : 'Yanıtın eklendi.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _openCommentProfile(Map<String, dynamic> comment) async {
+    final name = comment['name']?.toString() ?? 'BuildLab kullanıcısı';
+    final username = comment['username']?.toString() ?? '';
+    final initials = name.isEmpty ? '?' : name[0].toUpperCase();
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => KullaniciProfiliScreen(
+          adSoyad: name,
+          kullaniciAdi: username.startsWith('@') ? username : '@$username',
+          unvan: comment['title']?.toString() ?? '',
+          kisaltma: initials,
+          userId: comment['userId']?.toString(),
+        ),
+      ),
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final meslek = widget.meslek;
+    final userCommentCount = kariyerEkYorumSayisi(_comments);
+    final replyTarget = _replyTargetId == null
+        ? null
+        : _findComment(_replyTargetId!, _comments);
     return Scaffold(
       body: SafeArea(
         child: Column(
@@ -494,9 +958,11 @@ class MeslekDetaySayfasi extends StatelessWidget {
                     runSpacing: 8,
                     children: [
                       for (final tech in meslek.teknolojiler)
-                        Chip(
+                        ActionChip(
                           label: Text(tech),
                           visualDensity: VisualDensity.compact,
+                          onPressed: () =>
+                              _showTechnologyInfo(context, meslek, tech),
                         ),
                     ],
                   ),
@@ -554,7 +1020,7 @@ class MeslekDetaySayfasi extends StatelessWidget {
                     child: Divider(color: Color(0xFF9B9B9B)),
                   ),
                   Text(
-                    'Rol Hakkındaki Yorumlar  (${meslek.yorum})',
+                    'Rol Hakkındaki Yorumlar  (${meslek.yorum + userCommentCount})',
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
@@ -562,27 +1028,32 @@ class MeslekDetaySayfasi extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 17),
-                  const _YorumSatiri(
-                    ad: 'Ahmet Yılmaz',
-                    unvan: '3 yıllık deneyim',
-                    yorum: 'Bu alanda düzenli pratik yapmak ve öğrendiklerini küçük projelerde denemek gelişimi hızlandırıyor.',
-                    zaman: '2 gün önce · Yanıtla',
-                  ),
-                  const Divider(
-                    height: 28,
-                    indent: 52,
-                    color: Color(0xFF9B9B9B),
-                  ),
-                  const _YorumSatiri(
-                    ad: 'Elif Kaya',
-                    unvan: 'Yeni mezun',
-                    yorum: 'Temelleri sağlam öğrenmek ve geri bildirim alarak çalışmaları geliştirmek çok faydalı.',
-                    zaman: '5 gün önce · Yanıtla',
-                  ),
+                  for (final comment in _comments) ...[
+                    _KariyerYorumKarti(
+                      comment: comment,
+                      onProfile: _openCommentProfile,
+                      onLike: _toggleCommentLike,
+                      onReply: _startReply,
+                      currentUserId: _currentUserId,
+                      onModerate: _moderateRoleComment,
+                    ),
+                    const Divider(
+                      height: 28,
+                      indent: 52,
+                      color: Color(0xFF9B9B9B),
+                    ),
+                  ],
                 ],
               ),
             ),
-            const _YorumKutusu(),
+            _YorumKutusu(
+              controller: _commentController,
+              focusNode: _commentFocusNode,
+              replyingToName: replyTarget?['username']?.toString(),
+              isSubmitting: _isSavingComment,
+              onCancelReply: () => setState(() => _replyTargetId = null),
+              onSubmit: _submitComment,
+            ),
           ],
         ),
       ),
@@ -590,88 +1061,256 @@ class MeslekDetaySayfasi extends StatelessWidget {
   }
 }
 
-class _YorumSatiri extends StatelessWidget {
-  const _YorumSatiri({
-    required this.ad,
-    required this.unvan,
-    required this.yorum,
-    required this.zaman,
+void _showTechnologyInfo(BuildContext context, Meslek role, String technology) {
+  final descriptions = <String, String>{
+    'html': 'Web içeriğinin yapısını tanımlar; arayüz geliştiricileri sayfa başlıkları, formlar ve anlamlı içerik bölgeleri oluşturur.',
+    'css': 'Web arayüzünün görünümünü ve yerleşimini düzenler; farklı ekranlara uyumlu tasarım sağlar.',
+    'javascript': 'Tarayıcıda çalışan etkileşimli davranışları ve API bağlantılarını geliştirir.',
+    'react': 'Tekrar kullanılabilir arayüz bileşenleri oluşturmak için kullanılan JavaScript kütüphanesidir.',
+    'figma': 'Arayüz tasarlama, prototipleme ve tasarım ekibiyle birlikte çalışma aracıdır.',
+    'prototipleme': 'Bir ürün akışını geliştirmeden önce etkileşimli örnekle sınamaya yarar.',
+    'kullanılabilirlik': 'Kullanıcıların ürünü ne kadar kolay ve anlaşılır kullandığını değerlendirir.',
+    'erişilebilirlik': 'Ürünün farklı yetenek ve yardımcı teknoloji kullanan kişilerce de kullanılmasını sağlar.',
+    'python': 'Genel amaçlı programlama dilidir; veri işleme ve model geliştirmede sık kullanılır.',
+    'veri analizi': 'Veriyi düzenleyip inceleyerek anlamlı eğilim ve sonuçlar çıkarmaya yarar.',
+    'makine öğrenmesi': 'Örnek verilerden örüntü öğrenen modellerin geliştirilmesi yaklaşımıdır.',
+    'model değerlendirme': 'Modelin doğruluğunu ve hata türlerini ölçerek uygunluğunu anlamaya yarar.',
+    'flutter': 'Dart ile birden fazla platform için arayüz geliştirme çatısıdır.',
+    'dart': 'Flutter uygulamalarında kullanılan programlama dilidir.',
+    'android': 'Android cihazlarda çalışan mobil uygulamaların geliştirme ve dağıtım platformudur.',
+    'ios': 'Apple mobil cihazları için uygulama geliştirme ve dağıtım platformudur.',
+    'log analizi': 'Sistem kayıtlarını inceleyerek olağandışı olayları ve hataları belirleme çalışmasıdır.',
+    'olay müdahalesi': 'Güvenlik olayını doğrulama, etkisini sınırlama ve iyileştirme sürecidir.',
+    'siem': 'Güvenlik kayıtlarını merkezî olarak toplayıp ilişkilendirerek uyarı üretmeye yarar.',
+    'güvenlik raporlama': 'Güvenlik bulgularını kanıt, etki ve önerilen savunma adımlarıyla aktarmaktır.',
+    'java': 'JVM üzerinde çalışan, tür güvenliği ve geniş ekosistemiyle sunucu ve kurumsal yazılımda kullanılan programlama dilidir.',
+    'jvm': 'Java bytecode’unu çalıştıran sanal makinedir; uygulamanın farklı işletim sistemlerinde çalışmasına yardımcı olur.',
+    'junit': 'Java kodu için otomatik birim testleri yazıp çalıştırmaya yarar.',
+    'maven': 'Java projelerinde bağımlılıkları ve derleme adımlarını yöneten araçtır.',
+    'spring boot': 'Java tabanlı servis ve web API’lerini yapılandırılmış biçimde geliştirme çatısıdır.',
+    'rest api': 'İstemcilerin HTTP istekleriyle servis verisine erişmesini sağlayan API yaklaşımıdır.',
+    'sql': 'İlişkisel veri tabanlarında veriyi sorgulamak ve değiştirmek için kullanılan dildir.',
+  };
+  final explanation = descriptions[technology.toLowerCase()] ??
+      '$technology, ${role.ad} rolünde ilgili iş akışlarını geliştirmek, yönetmek veya doğrulamak için kullanılan bir araç ya da yaklaşımdır.';
+  showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: AppColors.kartYuzey,
+    isScrollControlled: true,
+    builder: (context) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              technology,
+              style: TextStyle(
+                color: inkColor,
+                fontSize: 19,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              explanation,
+              style: TextStyle(color: mutedColor, height: 1.45),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              '${role.ad} rolünde: ${role.gunlukIs}',
+              style: TextStyle(color: mutedColor, height: 1.4),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Kapat'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _KariyerYorumKarti extends StatelessWidget {
+  const _KariyerYorumKarti({
+    required this.comment,
+    required this.onProfile,
+    required this.onLike,
+    required this.onReply,
+    required this.currentUserId,
+    required this.onModerate,
+    this.isReply = false,
   });
 
-  final String ad;
-  final String unvan;
-  final String yorum;
-  final String zaman;
+  final Map<String, dynamic> comment;
+  final ValueChanged<Map<String, dynamic>> onProfile;
+  final ValueChanged<String> onLike;
+  final ValueChanged<Map<String, dynamic>> onReply;
+  final String? currentUserId;
+  final void Function(Map<String, dynamic>, String) onModerate;
+  final bool isReply;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const CircleAvatar(
-          radius: 22,
-          backgroundColor: Color(0xFF64748B),
-          child: Icon(Icons.person, color: Colors.white),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Column(
+    final name = comment['name']?.toString() ?? 'BuildLab kullanıcısı';
+    final username = comment['username']?.toString() ?? '';
+    final id = comment['id']?.toString() ?? '';
+    final replies = (comment['replies'] as List? ?? const [])
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final liked = comment['isLiked'] == true;
+    final isOwnComment =
+        comment['isSample'] != true &&
+        currentUserId != null &&
+        comment['userId']?.toString() == currentUserId;
+    return Padding(
+      padding: EdgeInsets.only(left: isReply ? 26 : 0, bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Flexible(
-                    child: Text(
-                      ad,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+              GestureDetector(
+                onTap: () => onProfile(comment),
+                child: CircleAvatar(
+                  radius: isReply ? 17 : 22,
+                  backgroundColor: const Color(0xFF64748B),
+                  child: Text(
+                    name.isEmpty ? '?' : name[0].toUpperCase(),
+                    style: const TextStyle(color: Colors.white),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Wrap(
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            spacing: 8,
+                            children: [
+                              InkWell(
+                                onTap: () => onProfile(comment),
+                                child: Text(
+                                  username.isEmpty ? name : '@$username',
+                                  style: TextStyle(
+                                    color: inkColor,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                comment['title']?.toString() ?? '',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: mutedColor,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        PopupMenuButton<String>(
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(),
+                          iconSize: 18,
+                          onSelected: (action) =>
+                              onModerate(comment, action),
+                          itemBuilder: (_) => [
+                            PopupMenuItem(
+                              value: isOwnComment ? 'delete' : 'report',
+                              child: Text(
+                                isOwnComment ? 'Yorumu Sil' : 'Şikâyet Et',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      comment['text']?.toString() ?? '',
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.3,
+                        color: mutedColor,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Flexible(
-                    child: Text(
-                      unvan,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: mutedColor),
+                    const SizedBox(height: 5),
+                    Text(
+                      comment['time']?.toString() ?? 'Şimdi',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Color(0xFF909090),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                yorum,
-                style: TextStyle(fontSize: 13, height: 1.25, color: mutedColor),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                zaman,
-                style: const TextStyle(fontSize: 12, color: Color(0xFF909090)),
+                    Row(
+                      children: [
+                        TextButton(
+                          onPressed: id.isEmpty ? null : () => onLike(id),
+                          child: Text(
+                            'Beğen ${comment['likesCount'] ?? 0}',
+                            style: TextStyle(
+                              color: liked ? primaryColor : mutedColor,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: id.isEmpty ? null : () => onReply(comment),
+                          child: Text(
+                            'Yanıtla',
+                            style: TextStyle(color: mutedColor),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
-        ),
-      ],
+          for (final reply in replies)
+            _KariyerYorumKarti(
+              comment: reply,
+              onProfile: onProfile,
+              onLike: onLike,
+              onReply: onReply,
+              currentUserId: currentUserId,
+              onModerate: onModerate,
+              isReply: true,
+            ),
+        ],
+      ),
     );
   }
 }
 
-class _YorumKutusu extends StatefulWidget {
-  const _YorumKutusu();
+class _YorumKutusu extends StatelessWidget {
+  const _YorumKutusu({
+    required this.controller,
+    required this.focusNode,
+    required this.onSubmit,
+    required this.onCancelReply,
+    required this.isSubmitting,
+    this.replyingToName,
+  });
 
-  @override
-  State<_YorumKutusu> createState() => _YorumKutusuState();
-}
-
-class _YorumKutusuState extends State<_YorumKutusu> {
-  final TextEditingController _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+  final TextEditingController controller;
+  final FocusNode focusNode;
+  final Future<void> Function(String) onSubmit;
+  final VoidCallback onCancelReply;
+  final bool isSubmitting;
+  final String? replyingToName;
 
   @override
   Widget build(BuildContext context) {
@@ -679,28 +1318,49 @@ class _YorumKutusuState extends State<_YorumKutusu> {
       top: false,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 12),
-        child: TextField(
-          controller: _controller,
-          decoration: InputDecoration(
-            hintText: 'Deneyimini veya sorunu paylaş...',
-            hintStyle: TextStyle(fontSize: 12, color: mutedColor),
-            suffixIcon: IconButton(
-              onPressed: () {
-                if (_controller.text.trim().isEmpty) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Yorumun eklendi.')),
-                );
-                _controller.clear();
-              },
-              icon: Icon(Icons.send_outlined, color: primaryColor),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (replyingToName != null)
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '@$replyingToName kullanıcısına yanıt',
+                      style: TextStyle(color: mutedColor, fontSize: 12),
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: onCancelReply,
+                    icon: const Icon(Icons.close, size: 18),
+                  ),
+                ],
+              ),
+            TextField(
+              controller: controller,
+              focusNode: focusNode,
+              textInputAction: TextInputAction.send,
+              onSubmitted: isSubmitting ? null : (text) => onSubmit(text),
+              decoration: InputDecoration(
+                hintText: replyingToName == null
+                    ? 'Deneyimini veya sorunu paylaş...'
+                    : 'Yanıtını yaz...',
+                hintStyle: TextStyle(fontSize: 12, color: mutedColor),
+                suffixIcon: IconButton(
+                  onPressed: isSubmitting
+                      ? null
+                      : () => onSubmit(controller.text),
+                  icon: Icon(Icons.send_outlined, color: primaryColor),
+                ),
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide.none,
+                ),
+              ),
             ),
-            filled: true,
-            fillColor: Colors.white,
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(12),
-              borderSide: BorderSide.none,
-            ),
-          ),
+          ],
         ),
       ),
     );

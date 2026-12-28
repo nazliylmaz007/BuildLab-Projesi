@@ -1412,6 +1412,35 @@ app.post("/api/posts/:id/comments", requireUser, async (req, res, next) => {
   }
 });
 
+app.delete(
+  "/api/posts/:id/comments/:commentId",
+  requireUser,
+  async (req, res, next) => {
+    if (
+      !mongoose.isValidObjectId(req.params.id) ||
+      !mongoose.isValidObjectId(req.params.commentId)
+    ) {
+      return res.status(400).json({ message: "Geçerli bir yorum seçin." });
+    }
+    try {
+      const post = await Post.findById(req.params.id);
+      if (!post || !await canReadPost(post, req.buildlabUser)) {
+        return res.status(404).json({ message: "Gönderi bulunamadı." });
+      }
+      const comment = post.comments.id(req.params.commentId);
+      if (!comment) return res.status(404).json({ message: "Yorum bulunamadı." });
+      if (comment.user.toString() !== req.userId) {
+        return res.status(403).json({ message: "Yalnızca kendi yorumunuzu silebilirsiniz." });
+      }
+      comment.deleteOne();
+      await post.save();
+      return res.status(204).end();
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
+
 app.get("/api/projects", requireUser, async (req, res, next) => {
   try {
     const hiddenIds = await hiddenUserIds(req.buildlabUser);
@@ -1526,6 +1555,35 @@ app.post("/api/projects/:id/comments", requireUser, async (req, res, next) => {
     return next(error);
   }
 });
+
+app.delete(
+  "/api/projects/:id/comments/:commentId",
+  requireUser,
+  async (req, res, next) => {
+    if (
+      !mongoose.isValidObjectId(req.params.id) ||
+      !mongoose.isValidObjectId(req.params.commentId)
+    ) {
+      return res.status(400).json({ message: "Geçerli bir yorum seçin." });
+    }
+    try {
+      const project = await Project.findById(req.params.id);
+      if (!project || !await canReadProject(project, req.buildlabUser)) {
+        return res.status(404).json({ message: "Proje bulunamadı." });
+      }
+      const comment = project.comments.id(req.params.commentId);
+      if (!comment) return res.status(404).json({ message: "Yorum bulunamadı." });
+      if (comment.user.toString() !== req.userId) {
+        return res.status(403).json({ message: "Yalnızca kendi yorumunuzu silebilirsiniz." });
+      }
+      comment.deleteOne();
+      await project.save();
+      return res.status(204).end();
+    } catch (error) {
+      return next(error);
+    }
+  },
+);
 
 app.post("/api/projects", requireUser, async (req, res, next) => {
   const { title, description } = req.body || {};
@@ -1650,6 +1708,23 @@ app.post("/api/messages/:userId", requireUser, async (req, res, next) => {
       relatedId: message._id,
     });
     return res.status(201).json(message);
+  } catch (error) {
+    return next(error);
+  }
+});
+
+app.delete("/api/messages/:id", requireUser, async (req, res, next) => {
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ message: "Geçerli bir mesaj seçin." });
+  }
+  try {
+    const message = await Message.findById(req.params.id);
+    if (!message) return res.status(404).json({ message: "Mesaj bulunamadı." });
+    if (message.sender.toString() !== req.userId) {
+      return res.status(403).json({ message: "Yalnızca kendi mesajınızı geri alabilirsiniz." });
+    }
+    await Message.deleteOne({ _id: message._id, sender: req.userId });
+    return res.status(204).end();
   } catch (error) {
     return next(error);
   }

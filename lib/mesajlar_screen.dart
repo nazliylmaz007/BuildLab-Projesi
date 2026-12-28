@@ -16,7 +16,12 @@ class MesajlarScreen extends StatefulWidget {
 class _MesajlarScreenState extends State<MesajlarScreen> {
   final _searchController = TextEditingController();
   List<Map<String, dynamic>> _threads = [];
+  List<Map<String, dynamic>> _matchingUsers = [];
   bool _isLoading = true;
+  bool _isSearchingUsers = false;
+  String? _userSearchError;
+  Timer? _userSearchTimer;
+  int _userSearchRequest = 0;
   String? _error;
 
   @override
@@ -27,6 +32,7 @@ class _MesajlarScreenState extends State<MesajlarScreen> {
 
   @override
   void dispose() {
+    _userSearchTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
@@ -51,11 +57,7 @@ class _MesajlarScreenState extends State<MesajlarScreen> {
         if (otherId.isEmpty || otherId == currentId) continue;
 
         final thread = threadsByUser.putIfAbsent(otherId, () {
-          return {
-            'user': other,
-            'lastMessage': message,
-            'unreadCount': 0,
-          };
+          return {'user': other, 'lastMessage': message, 'unreadCount': 0};
         });
         if (receiverId == currentId && message['isRead'] != true) {
           thread['unreadCount'] = (thread['unreadCount'] as int) + 1;
@@ -79,6 +81,165 @@ class _MesajlarScreenState extends State<MesajlarScreen> {
 
   Map<String, dynamic> _asMap(dynamic value) =>
       value is Map<String, dynamic> ? value : <String, dynamic>{};
+
+  void _onSearchChanged(String value) {
+    final query = value.trim();
+    setState(() {
+      _matchingUsers = [];
+      _isSearchingUsers = query.isNotEmpty;
+      _userSearchError = null;
+    });
+    _userSearchTimer?.cancel();
+    if (query.isEmpty) {
+      _userSearchRequest++;
+      setState(() {
+        _matchingUsers = [];
+        _isSearchingUsers = false;
+        _userSearchError = null;
+      });
+      return;
+    }
+    _userSearchTimer = Timer(
+      const Duration(milliseconds: 300),
+      () => _searchUsers(query),
+    );
+  }
+
+  Future<void> _searchUsers(String query) async {
+    final request = ++_userSearchRequest;
+    setState(() {
+      _isSearchingUsers = true;
+      _userSearchError = null;
+    });
+    try {
+      final users = await KariyerApi.users(search: query);
+      if (!mounted || request != _userSearchRequest) return;
+      final normalizedQuery = _normalizeSearch(query);
+      setState(() {
+        _matchingUsers = users.where((user) {
+          final searchable = [
+            user['fullName']?.toString() ?? '',
+            user['username']?.toString() ?? '',
+            user['title']?.toString() ?? '',
+          ];
+          return searchable.any(
+            (value) => _normalizeSearch(value).contains(normalizedQuery),
+          );
+        }).toList();
+        _isSearchingUsers = false;
+      });
+    } on KariyerApiException catch (error) {
+      if (!mounted || request != _userSearchRequest) return;
+      setState(() {
+        _matchingUsers = [];
+        _userSearchError = error.message;
+        _isSearchingUsers = false;
+      });
+    }
+  }
+
+  Future<void> _openConversation(Map<String, dynamic> user) async {
+    final userId = user['_id']?.toString();
+    if (userId == null || userId.isEmpty) return;
+    final name = user['fullName']?.toString() ?? 'Kullanıcı';
+    final username = user['username']?.toString() ?? '';
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => SohbetScreen(
+          userId: userId,
+          adSoyad: name,
+          kullaniciAdi: '@$username',
+          unvan: user['title']?.toString() ?? '',
+        ),
+      ),
+    );
+    if (!mounted) return;
+    _searchController.clear();
+    setState(() => _matchingUsers = []);
+    await _loadThreads();
+  }
+
+  Widget _searchResults(
+    List<Map<String, dynamic>> users,
+    List<Map<String, dynamic>> threads,
+  ) {
+    return ListView(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      children: [
+        if (_isSearchingUsers) const LinearProgressIndicator(),
+        if (_userSearchError != null)
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              'Kullanıcılar aranamadı: $_userSearchError',
+              style: TextStyle(color: AppColors.yaziIkincil),
+            ),
+          ),
+        if (users.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Text(
+              'Yeni sohbet başlat',
+              style: TextStyle(
+                color: AppColors.yaziIkincil,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          for (final user in users)
+            ListTile(
+              tileColor: AppColors.kartYuzey,
+              leading: CircleAvatar(
+                child: Text(
+                  (user['fullName']?.toString().isNotEmpty ?? false)
+                      ? user['fullName'].toString()[0].toUpperCase()
+                      : '?',
+                ),
+              ),
+              title: Text(user['fullName']?.toString() ?? 'Kullanıcı'),
+              subtitle: Text(
+                '@${user['username'] ?? ''}${user['title'] == null ? '' : ' · ${user['title']}'}',
+              ),
+              onTap: () => _openConversation(user),
+            ),
+        ],
+        if (threads.isNotEmpty) ...[
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Text(
+              'Mevcut konuşmalar',
+              style: TextStyle(
+                color: AppColors.yaziIkincil,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          for (final thread in threads)
+            ListTile(
+              tileColor: AppColors.kartYuzey,
+              title: Text(
+                _asMap(thread['user'])['fullName']?.toString() ?? 'Kullanıcı',
+              ),
+              subtitle: Text(
+                _asMap(thread['lastMessage'])['content']?.toString() ?? '',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              onTap: () => _openConversation(_asMap(thread['user'])),
+            ),
+        ],
+        if (!_isSearchingUsers &&
+            users.isEmpty &&
+            threads.isEmpty &&
+            _userSearchError == null)
+          const Padding(
+            padding: EdgeInsets.all(24),
+            child: Center(child: Text('Kullanıcı bulunamadı')),
+          ),
+      ],
+    );
+  }
 
   String _timeLabel(dynamic value) {
     final date = DateTime.tryParse(value?.toString() ?? '');
@@ -104,6 +265,14 @@ class _MesajlarScreenState extends State<MesajlarScreen> {
           username.contains(query) ||
           message.contains(query);
     }).toList();
+    final threadUserIds = _threads
+        .map((thread) => _asMap(thread['user'])['_id']?.toString())
+        .whereType<String>()
+        .toSet();
+    final newUsers = _matchingUsers.where((user) {
+      final id = user['_id']?.toString();
+      return id != null && !threadUserIds.contains(id);
+    }).toList();
 
     return Scaffold(
       backgroundColor: AppColors.arkaPlan,
@@ -123,10 +292,15 @@ class _MesajlarScreenState extends State<MesajlarScreen> {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
             child: TextField(
               controller: _searchController,
-              onChanged: (_) => setState(() {}),
+              onChanged: _onSearchChanged,
+              textInputAction: TextInputAction.search,
+              onSubmitted: (query) {
+                _userSearchTimer?.cancel();
+                if (query.trim().isNotEmpty) _searchUsers(query.trim());
+              },
               style: TextStyle(color: AppColors.yaziAna),
               decoration: InputDecoration(
-                hintText: 'Mesajlarda ara...',
+                hintText: 'Kullanıcı veya mesaj ara...',
                 prefixIcon: const Icon(Icons.search),
                 filled: true,
                 fillColor: AppColors.kartYuzey,
@@ -137,7 +311,9 @@ class _MesajlarScreenState extends State<MesajlarScreen> {
             ),
           ),
           Expanded(
-            child: _isLoading
+            child: query.isNotEmpty
+                ? _searchResults(newUsers, visibleThreads)
+                : _isLoading
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
                 ? Center(
@@ -174,8 +350,8 @@ class _MesajlarScreenState extends State<MesajlarScreen> {
                         final thread = visibleThreads[index];
                         final user = _asMap(thread['user']);
                         final lastMessage = _asMap(thread['lastMessage']);
-                        final name = user['fullName']?.toString() ?? 'Kullanıcı';
-                        final username = user['username']?.toString() ?? '';
+                        final name =
+                            user['fullName']?.toString() ?? 'Kullanıcı';
                         final unreadCount = thread['unreadCount'] as int;
                         return ListTile(
                           tileColor: AppColors.kartYuzey,
@@ -185,7 +361,9 @@ class _MesajlarScreenState extends State<MesajlarScreen> {
                           ),
                           leading: CircleAvatar(
                             child: Text(
-                              name.isEmpty ? '?' : name.substring(0, 1).toUpperCase(),
+                              name.isEmpty
+                                  ? '?'
+                                  : name.substring(0, 1).toUpperCase(),
                             ),
                           ),
                           title: Text(name),
@@ -209,18 +387,7 @@ class _MesajlarScreenState extends State<MesajlarScreen> {
                             ],
                           ),
                           onTap: () async {
-                            await Navigator.push<void>(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => SohbetScreen(
-                                  userId: user['_id'].toString(),
-                                  adSoyad: name,
-                                  kullaniciAdi: '@$username',
-                                  unvan: user['title']?.toString() ?? '',
-                                ),
-                              ),
-                            );
-                            _loadThreads();
+                            await _openConversation(user);
                           },
                         );
                       },
@@ -264,6 +431,7 @@ class SohbetScreen extends StatefulWidget {
 class _SohbetScreenState extends State<SohbetScreen> {
   final _messageController = TextEditingController();
   List<Map<String, dynamic>> _messages = [];
+  final Set<String> _removedMessageIds = {};
   String _currentUserId = '';
   bool _isLoading = true;
   bool _isSending = false;
@@ -304,9 +472,19 @@ class _SohbetScreenState extends State<SohbetScreen> {
       setState(() {
         _currentUserId = currentUser['_id']?.toString() ?? '';
         final pending = _messages
-            .where((message) => message['_clientStatus'] == 'error')
+            .where(
+              (message) =>
+                  message['_clientStatus'] == 'error' &&
+                  !_removedMessageIds.contains(message['_id']?.toString()),
+            )
             .toList();
-        _messages = [...messages, ...pending];
+        _messages = [
+          ...messages.where(
+            (message) =>
+                !_removedMessageIds.contains(message['_id']?.toString()),
+          ),
+          ...pending,
+        ];
         _isLoading = false;
         _error = null;
       });
@@ -383,7 +561,10 @@ class _SohbetScreenState extends State<SohbetScreen> {
       _isSending = true;
     });
     try {
-      final sent = await KariyerApi.sendMessage(widget.userId, content: content);
+      final sent = await KariyerApi.sendMessage(
+        widget.userId,
+        content: content,
+      );
       if (!mounted) return;
       setState(() {
         final index = _messages.indexWhere((item) => item['_id'] == id);
@@ -395,12 +576,60 @@ class _SohbetScreenState extends State<SohbetScreen> {
     } on KariyerApiException catch (error) {
       if (mounted) {
         setState(() => message['_clientStatus'] = 'error');
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(error.message)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
       }
     } finally {
       if (mounted) setState(() => _isSending = false);
+    }
+  }
+
+  Future<void> _undoMessage(Map<String, dynamic> message) async {
+    final sender = message['sender'];
+    final senderId = sender is Map<String, dynamic>
+        ? sender['_id']?.toString()
+        : null;
+    final messageId = message['_id']?.toString();
+    if (senderId != _currentUserId ||
+        messageId == null ||
+        message['_clientStatus'] == 'sending') {
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Mesajı geri al?'),
+        content: const Text('Bu mesaj sohbetten kaldırılacak.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('İptal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Mesajı Geri Al'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      if (!messageId.startsWith('local-')) {
+        await KariyerApi.deleteMessage(messageId);
+      }
+      if (!mounted) return;
+      setState(() {
+        _removedMessageIds.add(messageId);
+        _messages.removeWhere((item) => item['_id']?.toString() == messageId);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Bu mesaj geri alındı.')),
+      );
+    } on KariyerApiException catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(error.message)));
+      }
     }
   }
 
@@ -461,65 +690,72 @@ class _SohbetScreenState extends State<SohbetScreen> {
                             ? sender['_id']?.toString()
                             : null;
                         final mine = senderId == _currentUserId;
-                        final status = message['_clientStatus']?.toString() ??
+                        final status =
+                            message['_clientStatus']?.toString() ??
                             (mine ? 'delivered' : null);
                         return Align(
                           alignment: mine
                               ? Alignment.centerRight
                               : Alignment.centerLeft,
-                          child: Container(
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            constraints: BoxConstraints(
-                              maxWidth:
-                                  MediaQuery.of(context).size.width * 0.72,
-                            ),
-                            decoration: BoxDecoration(
-                              color: mine
-                                  ? AppColors.anaRenk
-                                  : AppColors.kartYuzey,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  message['content']?.toString() ?? '',
-                                  style: TextStyle(
-                                    color: mine
-                                        ? Colors.white
-                                        : AppColors.yaziAna,
+                          child: GestureDetector(
+                            onLongPress: mine
+                                ? () => _undoMessage(message)
+                                : null,
+                            child: Container(
+                              margin: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              constraints: BoxConstraints(
+                                maxWidth:
+                                    MediaQuery.of(context).size.width * 0.72,
+                              ),
+                              decoration: BoxDecoration(
+                                color: mine
+                                    ? AppColors.anaRenk
+                                    : AppColors.kartYuzey,
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    message['content']?.toString() ?? '',
+                                    style: TextStyle(
+                                      color: mine
+                                          ? Colors.white
+                                          : AppColors.yaziAna,
+                                    ),
                                   ),
-                                ),
-                                if (mine && status != null) ...[
-                                  const SizedBox(height: 4),
-                                  if (status == 'error')
-                                    GestureDetector(
-                                      onTap: () => _retryMessage(message),
-                                      child: const Text(
-                                        'Hata • Tekrar dene',
+                                  if (mine && status != null) ...[
+                                    const SizedBox(height: 4),
+                                    if (status == 'error')
+                                      GestureDetector(
+                                        onTap: () => _retryMessage(message),
+                                        child: const Text(
+                                          'Hata • Tekrar dene',
+                                          style: TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 11,
+                                            decoration:
+                                                TextDecoration.underline,
+                                          ),
+                                        ),
+                                      )
+                                    else
+                                      Text(
+                                        status == 'sending'
+                                            ? 'Gönderiliyor...'
+                                            : 'İletildi',
                                         style: TextStyle(
-                                          color: Colors.white,
+                                          color: Colors.white70,
                                           fontSize: 11,
-                                          decoration: TextDecoration.underline,
                                         ),
                                       ),
-                                    )
-                                  else
-                                    Text(
-                                      status == 'sending'
-                                          ? 'Gönderiliyor...'
-                                          : 'İletildi',
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 11,
-                                      ),
-                                    ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
                           ),
                         );
@@ -536,7 +772,9 @@ class _SohbetScreenState extends State<SohbetScreen> {
                     child: TextField(
                       controller: _messageController,
                       onSubmitted: (_) => _sendMessage(),
-                      decoration: const InputDecoration(hintText: 'Mesaj yaz...'),
+                      decoration: const InputDecoration(
+                        hintText: 'Mesaj yaz...',
+                      ),
                     ),
                   ),
                   IconButton(

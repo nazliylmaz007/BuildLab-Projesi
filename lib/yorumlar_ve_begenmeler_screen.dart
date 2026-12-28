@@ -4,7 +4,6 @@ import 'api.dart';
 import 'alt_menu.dart';
 import 'app_theme.dart';
 import 'kullanici_profili_screen.dart';
-import 'moderasyon_screen.dart';
 
 /// 7. Yorumlar ve Yorum Yanıtlama Ekranı
 class YorumlarScreen extends StatefulWidget {
@@ -25,6 +24,7 @@ class _YorumlarScreenState extends State<YorumlarScreen> {
   bool _isLoading = true;
   bool _isSubmitting = false;
   bool _isLiking = false;
+  String? _currentUserId;
   String? _error;
 
   @override
@@ -42,6 +42,12 @@ class _YorumlarScreenState extends State<YorumlarScreen> {
         _isLoading = false;
       });
       return;
+    }
+    try {
+      final currentUser = await KariyerApi.currentUser();
+      _currentUserId = currentUser['_id']?.toString();
+    } on KariyerApiException catch (error) {
+      debugPrint('[Yorumlar] Oturum sahibi alınamadı: ${error.message}');
     }
     setState(() {
       _isLoading = true;
@@ -133,18 +139,87 @@ class _YorumlarScreenState extends State<YorumlarScreen> {
   ) async {
     final userId = item['userId']?.toString();
     final commentId = item['commentId']?.toString();
-    if (action == 'report') {
-      if (commentId == null || commentId.isEmpty) return;
-      await Navigator.push<void>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => SikayetEtScreen(
-            targetType: 'comment',
-            targetId: commentId,
-            contextDetails: 'Yorum: ${item['yorum']}',
-          ),
+    if (action == 'delete') {
+      if (userId == null || userId != _currentUserId) return;
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Yorumu sil?'),
+          content: const Text('Bu yorum kalıcı olarak silinecek.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('İptal'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Yorumu Sil'),
+            ),
+          ],
         ),
       );
+      if (confirmed != true || commentId == null || !mounted) return;
+      try {
+        final postId = widget.postId;
+        if (postId != null) {
+          await KariyerApi.deletePostComment(postId, commentId);
+        } else {
+          await KariyerApi.deleteProjectComment(widget.projectId!, commentId);
+        }
+        if (!mounted) return;
+        setState(() {
+          _yorumlar.removeWhere((comment) => comment['commentId'] == commentId);
+          final post = _post;
+          if (post != null) post['comments'] = _yorumlar;
+        });
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('Yorum silindi.')));
+      } on KariyerApiException catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error.message)));
+        }
+      }
+      return;
+    }
+    if (action == 'report') {
+      if (commentId == null || commentId.isEmpty) return;
+      final reason = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('Şikâyet nedeni'),
+          children: [
+            for (final option in const [
+              'Spam',
+              'Hakaret/Uygunsuz içerik',
+              'Yanıltıcı bilgi',
+            ])
+              SimpleDialogOption(
+                onPressed: () => Navigator.pop(context, option),
+                child: Text(option),
+              ),
+          ],
+        ),
+      );
+      if (reason == null) return;
+      try {
+        await KariyerApi.report(
+          targetType: 'comment',
+          targetId: commentId,
+          reason: reason,
+          details: 'Yorum: ${item['yorum']}',
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Şikayetiniz alındı.')));
+        }
+      } on KariyerApiException catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(error.message)));
+        }
+      }
       return;
     }
 
@@ -468,16 +543,25 @@ class _YorumlarScreenState extends State<YorumlarScreen> {
                               trailingAction: PopupMenuButton<String>(
                                 onSelected: (action) =>
                                     _moderateComment(item, action),
-                                itemBuilder: (_) => const [
-                                  PopupMenuItem(
-                                    value: 'report',
-                                    child: Text('Şikâyet Et'),
-                                  ),
-                                  PopupMenuItem(
-                                    value: 'block',
-                                    child: Text('Kullanıcıyı Engelle'),
-                                  ),
-                                ],
+                                itemBuilder: (_) {
+                                  final isOwn =
+                                      _currentUserId != null &&
+                                      item['userId']?.toString() ==
+                                          _currentUserId;
+                                  return [
+                                    PopupMenuItem(
+                                      value: isOwn ? 'delete' : 'report',
+                                      child: Text(
+                                        isOwn ? 'Yorumu Sil' : 'Şikâyet Et',
+                                      ),
+                                    ),
+                                    if (!isOwn)
+                                      const PopupMenuItem(
+                                        value: 'block',
+                                        child: Text('Kullanıcıyı Engelle'),
+                                      ),
+                                  ];
+                                },
                               ),
                               onProfileTap: () => Navigator.push(
                                 context,

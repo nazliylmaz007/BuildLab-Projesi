@@ -1,11 +1,27 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
 import 'app_theme.dart';
 import 'ayarlar_screen.dart';
+import 'kaydedilenler_screen.dart';
 import 'kullanici_profili_screen.dart';
 import 'medya_secici.dart';
 import 'moderasyon_screen.dart';
+
+String _avatarPreferenceKey(String userId) => 'profile_avatar_bytes_$userId';
+String _avatarMimePreferenceKey(String userId) => 'profile_avatar_mime_$userId';
+String _avatarNamePreferenceKey(String userId) => 'profile_avatar_name_$userId';
+
+Future<void> _removeStoredAvatar(SharedPreferences preferences, String userId) async {
+  await preferences.remove(_avatarPreferenceKey(userId));
+  await preferences.remove(_avatarMimePreferenceKey(userId));
+  await preferences.remove(_avatarNamePreferenceKey(userId));
+}
 
 class ProfilVerisi {
   static String ad = '';
@@ -33,6 +49,7 @@ class _ProfilScreenState extends State<ProfilScreen> {
   List<Map<String, dynamic>> _posts = [];
   bool _isLoading = true;
   String? _error;
+  Uint8List? _avatarBytes;
 
   @override
   void initState() {
@@ -51,9 +68,22 @@ class _ProfilScreenState extends State<ProfilScreen> {
       final projects = await KariyerApi.projects();
       final posts = await KariyerApi.posts();
       final userId = user['_id']?.toString();
+      Uint8List? localAvatar;
+      if (userId != null && userId.isNotEmpty) {
+        final preferences = await SharedPreferences.getInstance();
+        final encoded = preferences.getString(_avatarPreferenceKey(userId));
+        if (encoded != null) {
+          try {
+            localAvatar = base64Decode(encoded);
+          } on FormatException {
+            await _removeStoredAvatar(preferences, userId);
+          }
+        }
+      }
       if (!mounted) return;
       setState(() {
         _user = user;
+        _avatarBytes = localAvatar;
         _social = social;
         _projects = projects.where((project) {
           final owner = project['owner'];
@@ -87,22 +117,44 @@ class _ProfilScreenState extends State<ProfilScreen> {
     if (choice == null || !mounted) return;
     final image = await pickMedia(context, choice);
     if (image == null || !mounted) return;
-    if (image.path.isEmpty) {
+    if (!kIsWeb && image.path.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Seçilen fotoğraf açılamadı.')),
       );
       return;
     }
+    setState(() => _avatarBytes = image.bytes);
     try {
+      final userId = _user['_id']?.toString();
+      if (userId != null && userId.isNotEmpty) {
+        final preferences = await SharedPreferences.getInstance();
+        await preferences.setString(
+          _avatarPreferenceKey(userId),
+          base64Encode(image.bytes),
+        );
+        await preferences.setString(_avatarMimePreferenceKey(userId), image.mimeType);
+        await preferences.setString(_avatarNamePreferenceKey(userId), image.name);
+      }
       final user = await KariyerApi.uploadAvatar(
-        path: image.path,
+        path: kIsWeb ? null : image.path,
+        bytes: image.bytes,
         fileName: image.name,
+        mimeType: image.mimeType,
       );
-      if (mounted) setState(() => _user = {..._user, ...user});
+      final id = userId;
+      if (id != null && id.isNotEmpty) {
+        final preferences = await SharedPreferences.getInstance();
+        await _removeStoredAvatar(preferences, id);
+      }
+      if (mounted) {
+        setState(() => _user = {..._user, ...user});
+      }
     } on KariyerApiException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
+            .showSnackBar(
+              SnackBar(content: Text('${error.message} Fotoğraf bu cihazda saklandı.')),
+            );
       }
     }
   }
@@ -118,6 +170,13 @@ class _ProfilScreenState extends State<ProfilScreen> {
         ? (_user['skills'] as List).map((skill) => skill.toString()).toList()
         : <String>[];
     final initials = name.isEmpty ? '?' : name[0].toUpperCase();
+    final avatarUrl = _user['avatarUrl']?.toString() ?? '';
+    ImageProvider<Object>? avatarImage;
+    if (_avatarBytes != null) {
+      avatarImage = MemoryImage(_avatarBytes!);
+    } else if (avatarUrl.isNotEmpty) {
+      avatarImage = NetworkImage(KariyerApi.mediaUrl(avatarUrl));
+    }
     return Scaffold(
       backgroundColor: AppColors.arkaPlan,
       appBar: AppBar(
@@ -179,15 +238,10 @@ class _ProfilScreenState extends State<ProfilScreen> {
                         child: CircleAvatar(
                           radius: 36,
                           backgroundColor: AppColors.anaRenk.withOpacity(0.12),
-                          foregroundImage: (_user['avatarUrl'] is String &&
-                                  (_user['avatarUrl'] as String).isNotEmpty)
-                              ? NetworkImage(
-                                  KariyerApi.mediaUrl(
-                                    _user['avatarUrl'] as String,
-                                  ),
-                                )
-                              : null,
-                          onForegroundImageError: (_, _) {},
+                          foregroundImage: avatarImage,
+                          onForegroundImageError: avatarImage == null
+                              ? null
+                              : (_, _) {},
                           child: Text(
                             initials,
                             style: TextStyle(
@@ -287,6 +341,41 @@ class _ProfilScreenState extends State<ProfilScreen> {
                         ),
                       ),
                     ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Container(
+                  decoration: BoxDecoration(
+                    color: AppColors.kartYuzey,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: AppColors.yaziPasif),
+                  ),
+                  child: ListTile(
+                    leading: Icon(
+                      Icons.bookmarks_outlined,
+                      color: AppColors.anaRenk,
+                    ),
+                    title: Text(
+                      'Kaydedilenler',
+                      style: TextStyle(
+                        color: AppColors.yaziAna,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    subtitle: Text(
+                      'Kaydettiğin proje ve gönderiler',
+                      style: TextStyle(color: AppColors.yaziIkincil),
+                    ),
+                    trailing: Icon(
+                      Icons.chevron_right,
+                      color: AppColors.yaziIkincil,
+                    ),
+                    onTap: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute<void>(
+                        builder: (_) => const KaydedilenlerScreen(),
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -530,6 +619,11 @@ class _ProfilDuzenleScreenState extends State<ProfilDuzenleScreen> {
   bool _isLoading = false;
   bool _isSaving = false;
   String? _avatarUrl;
+  Uint8List? _avatarBytes;
+  String? _avatarPath;
+  String? _avatarName;
+  String? _avatarMimeType;
+  String? _userId;
 
   @override
   void initState() {
@@ -542,8 +636,30 @@ class _ProfilDuzenleScreenState extends State<ProfilDuzenleScreen> {
     try {
       final user = await KariyerApi.currentUser();
       if (!mounted) return;
+      _userId = user['_id']?.toString();
+      final encoded = _userId == null
+          ? null
+          : (await SharedPreferences.getInstance()).getString(
+              _avatarPreferenceKey(_userId!),
+            );
+      final preferences = await SharedPreferences.getInstance();
+      Uint8List? localAvatar;
+      if (encoded != null) {
+        try {
+          localAvatar = base64Decode(encoded);
+        } on FormatException {
+          await _removeStoredAvatar(preferences, _userId!);
+        }
+      }
+      _avatarMimeType = _userId == null
+          ? null
+          : preferences.getString(_avatarMimePreferenceKey(_userId!));
+      _avatarName = _userId == null
+          ? null
+          : preferences.getString(_avatarNamePreferenceKey(_userId!));
       _adController.text = user['fullName']?.toString() ?? '';
       _avatarUrl = user['avatarUrl']?.toString();
+      _avatarBytes = localAvatar;
       _unvanController.text = user['title']?.toString() ?? '';
       _hakkimdaController.text = user['bio']?.toString() ?? '';
       _githubController.text = user['githubUrl']?.toString() ?? '';
@@ -568,27 +684,18 @@ class _ProfilDuzenleScreenState extends State<ProfilDuzenleScreen> {
     if (choice == null || !mounted) return;
     final image = await pickMedia(context, choice);
     if (image == null || !mounted) return;
-    if (image.path.isEmpty) {
+    if (!kIsWeb && image.path.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Seçilen fotoğraf açılamadı.')),
       );
       return;
     }
-    setState(() => _isSaving = true);
-    try {
-      final user = await KariyerApi.uploadAvatar(
-        path: image.path,
-        fileName: image.name,
-      );
-      if (mounted) setState(() => _avatarUrl = user['avatarUrl']?.toString());
-    } on KariyerApiException catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(error.message)));
-      }
-    } finally {
-      if (mounted) setState(() => _isSaving = false);
-    }
+    setState(() {
+      _avatarBytes = image.bytes;
+      _avatarPath = image.path;
+      _avatarName = image.name;
+      _avatarMimeType = image.mimeType;
+    });
   }
 
   Future<void> _saveProfile() async {
@@ -613,11 +720,56 @@ class _ProfilDuzenleScreenState extends State<ProfilDuzenleScreen> {
             .where((skill) => skill.isNotEmpty)
             .toList(),
       });
+      var avatarSavedLocally = false;
+      if (_avatarBytes != null) {
+        try {
+          final user = await KariyerApi.uploadAvatar(
+            path: kIsWeb ? null : _avatarPath,
+            bytes: _avatarBytes,
+            fileName: _avatarName ?? 'profile-avatar.jpg',
+            mimeType: _avatarMimeType ?? 'image/jpeg',
+          );
+          _avatarUrl = user['avatarUrl']?.toString();
+          final userId = _userId;
+          if (userId != null && userId.isNotEmpty) {
+            final preferences = await SharedPreferences.getInstance();
+            await _removeStoredAvatar(preferences, userId);
+          }
+        } on KariyerApiException catch (error) {
+          avatarSavedLocally = true;
+          final userId = _userId;
+          if (userId != null && userId.isNotEmpty) {
+            final preferences = await SharedPreferences.getInstance();
+            await preferences.setString(
+              _avatarPreferenceKey(userId),
+              base64Encode(_avatarBytes!),
+            );
+            await preferences.setString(
+              _avatarMimePreferenceKey(userId),
+              _avatarMimeType ?? 'image/jpeg',
+            );
+            await preferences.setString(
+              _avatarNamePreferenceKey(userId),
+              _avatarName ?? 'profile-avatar.jpg',
+            );
+          }
+          debugPrint('[Profil] Avatar API yüklemesi başarısız: ${error.message}');
+        }
+      }
       ProfilVerisi.ad = fullName;
       ProfilVerisi.unvan = title;
       ProfilVerisi.hakkimda = _hakkimdaController.text.trim();
       ProfilVerisi.github = _githubController.text.trim();
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) {
+        Navigator.pop(context, true);
+        if (avatarSavedLocally) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Profil fotoğrafı bu cihazda saklandı.'),
+            ),
+          );
+        }
+      }
     } on KariyerApiException catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(context)
@@ -640,6 +792,12 @@ class _ProfilDuzenleScreenState extends State<ProfilDuzenleScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ImageProvider<Object>? avatarImage;
+    if (_avatarBytes != null) {
+      avatarImage = MemoryImage(_avatarBytes!);
+    } else if (_avatarUrl != null && _avatarUrl!.isNotEmpty) {
+      avatarImage = NetworkImage(KariyerApi.mediaUrl(_avatarUrl!));
+    }
     return Scaffold(
       backgroundColor: AppColors.arkaPlan,
       appBar: AppBar(
@@ -674,11 +832,10 @@ class _ProfilDuzenleScreenState extends State<ProfilDuzenleScreen> {
                         CircleAvatar(
                           radius: 19,
                           backgroundColor: const Color(0xFFE0EAFE),
-                          foregroundImage: (_avatarUrl != null &&
-                                  _avatarUrl!.isNotEmpty)
-                              ? NetworkImage(KariyerApi.mediaUrl(_avatarUrl!))
-                              : null,
-                          onForegroundImageError: (_, _) {},
+                          foregroundImage: avatarImage,
+                          onForegroundImageError: avatarImage == null
+                              ? null
+                              : (_, _) {},
                           child: Icon(Icons.person, color: AppColors.anaRenk),
                         ),
                         const SizedBox(width: 10),
