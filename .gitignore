@@ -4,3 +4,7 @@ uploads/
 /android/key.properties
 *.jks
 *.keystore
+# Widget Preview related
+.widget_preview/
+.dart_tool/
+build/
