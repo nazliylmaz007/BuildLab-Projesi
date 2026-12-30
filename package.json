@@ -1,7 +1,7 @@
 {
-  "name": "kodetrix-career-activity-api",
+  "name": "karina-career-activity-api",
   "version": "1.0.0",
-  "description": "Kodetrix Kariyer İçeriği ve Kod Etkinliği REST API",
+  "description": "Karina Kariyer İçeriği ve Kod Etkinliği REST API",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

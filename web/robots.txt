@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://kariyer-app-d5a6f.web.app/sitemap.xml

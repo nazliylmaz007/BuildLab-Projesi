@@ -19,6 +19,11 @@ const userSchema = new mongoose.Schema(
       trim: true,
       lowercase: true
     },
+    firebaseUid: {
+      type: String,
+      trim: true,
+      select: false
+    },
     password: {
       type: String,
       required: true,
@@ -43,6 +48,8 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: ""
     },
+    avatarCustomized: { type: Boolean, default: false },
+    avatarUploadId: { type: String, default: "", select: false },
     githubUrl: {
       type: String,
       trim: true,
@@ -75,6 +82,7 @@ const userSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User"
     }],
+    blockedUsers: [{ type: mongoose.Schema.Types.ObjectId, ref: "User" }],
     colorBlindMode: {
       type: String,
       enum: ["none", "protanopia", "deuteranopia", "tritanopia"],
@@ -129,6 +137,7 @@ const userSchema = new mongoose.Schema(
 
 userSchema.index({ username: 1 }, { unique: true });
 userSchema.index({ email: 1 }, { unique: true });
+userSchema.index({ firebaseUid: 1 }, { unique: true, sparse: true });
 userSchema.index({ points: -1 });
 
 module.exports = mongoose.model("User", userSchema);

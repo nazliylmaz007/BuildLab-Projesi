@@ -1,3 +1,15 @@
 node_modules/
 .env
 uploads/
+.dart_tool/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+coverage/
+.pub-cache/
+.tool-appdata/
+.tool-localappdata/
+*.jks
+*.keystore
+android/key.properties

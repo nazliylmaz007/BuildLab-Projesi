@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "50872983246",
+    "project_id": "kariyer-app-d5a6f",
+    "storage_bucket": "kariyer-app-d5a6f.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:50872983246:android:ac54d1aa61581551f2fa9f",
+        "android_client_info": {
+          "package_name": "com.example.kariyer_app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "50872983246-ald3s7j33s4fvl502am7krsp0er3j4dp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.kariyer_app",
+            "certificate_hash": "340450faef9c4fb6e49211143577cb7181f9d710"
+          }
+        },
+        {
+          "client_id": "50872983246-cn3eaghvv8gnim6i9qpu357vr2j4ra42.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDxsTHZmMFB-AKqF97uhKBx_7XdwmKDn1Y"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "50872983246-cn3eaghvv8gnim6i9qpu357vr2j4ra42.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
