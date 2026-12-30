@@ -59,6 +59,12 @@ Future<void> _showPostActions(BuildContext context, _Json post) async {
               title: const Text('Gönderiyi düzenle'),
               onTap: () => Navigator.pop(sheet, 'edit'),
             ),
+          if (post['isOwner'] == true && _string(post['_id']).isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.delete_outline, color: Colors.red),
+              title: const Text('Gönderiyi sil', style: TextStyle(color: Colors.red)),
+              onTap: () => Navigator.pop(sheet, 'delete'),
+            ),
           if (post['isOwner'] != true)
             ListTile(
               leading: const Icon(Icons.flag_outlined),
@@ -76,7 +82,9 @@ Future<void> _showPostActions(BuildContext context, _Json post) async {
     ),
   );
   if (!context.mounted) return;
-  if (action == 'edit') {
+  if (action == 'delete') {
+    await _deleteOwnPost(context, _string(post['_id']));
+  } else if (action == 'edit') {
     final result = await Navigator.of(context).push<_Json>(
       MaterialPageRoute<_Json>(
         builder: (_) =>
@@ -110,6 +118,38 @@ Future<void> _showPostActions(BuildContext context, _Json post) async {
       _string(author['username']),
       true,
     );
+  }
+}
+
+Future<bool> _deleteOwnPost(BuildContext context, String id) async {
+  if (id.isEmpty) return false;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialog) => AlertDialog(
+      title: const Text('Gönderi silinsin mi?'),
+      content: const Text('Bu işlem geri alınamaz.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('İptal')),
+        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Sil')),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return false;
+  try {
+    await KariyerApi.postRequest('DELETE', '/api/posts/${Uri.encodeComponent(id)}',
+        idToken: await _sessionToken());
+    if (!context.mounted) return true;
+    final shell = context.findAncestorStateOfType<_AppShellState>();
+    shell?._feedKey.currentState?.reload();
+    shell?._profileKey.currentState?.reloadPosts();
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gönderi silindi.')));
+    return true;
+  } catch (error) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(
+        error is KariyerApiException ? error.message : 'Gönderi silinemedi.')));
+    }
+    return false;
   }
 }
 
