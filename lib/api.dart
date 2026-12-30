@@ -260,10 +260,11 @@ class KariyerApi {
     );
   }
 
-  static Future<Map<String, dynamic>> projectDetail(String id) async {
+  static Future<Map<String, dynamic>> projectDetail(String id, {String? idToken}) async {
     final result = await _request(
       'GET',
       '/api/projects/${Uri.encodeComponent(id)}/detail',
+      idToken: idToken,
     );
     if (result is! Map<String, dynamic>)
       throw const KariyerApiException('Proje alınamadı.');
@@ -373,6 +374,44 @@ class KariyerApi {
     if (response is! Map<String, dynamic>)
       throw const KariyerApiException('Mesaj gönderilemedi.');
     return response;
+  }
+
+  static Future<void> sendChatMedia({
+    required String idToken,
+    required String conversationId,
+    required Uint8List bytes,
+    required String filename,
+    required String mimeType,
+  }) async {
+    final request = http.MultipartRequest(
+      'POST',
+      Uri.parse(baseUrl).resolve('/api/conversations/${Uri.encodeComponent(conversationId)}/messages'),
+    )..headers['Authorization'] = 'Bearer $idToken';
+    request.files.add(http.MultipartFile.fromBytes(
+      'media', bytes, filename: filename, contentType: MediaType.parse(mimeType),
+    ));
+    try {
+      final response = await http.Response.fromStream(await request.send().timeout(const Duration(seconds: 90)));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw const KariyerApiException('Dosya gönderilemedi.');
+      }
+    } on KariyerApiException { rethrow; }
+    catch (_) { throw const KariyerApiException('Dosya gönderilemedi. Yeniden dene.'); }
+  }
+
+  static Future<Uint8List> chatMedia({
+    required String idToken, required String conversationId, required String messageId,
+  }) async {
+    final response = await http.get(
+      Uri.parse(baseUrl).resolve('/api/conversations/${Uri.encodeComponent(conversationId)}/messages/${Uri.encodeComponent(messageId)}/media'),
+      headers: {'Authorization': 'Bearer $idToken'},
+    ).timeout(const Duration(seconds: 45));
+    if (response.statusCode != 200) throw const KariyerApiException('Dosya açılamadı.');
+    return response.bodyBytes;
+  }
+
+  static Future<void> deleteProject({required String idToken, required String id}) async {
+    await _request('DELETE', '/api/projects/${Uri.encodeComponent(id)}', idToken: idToken);
   }
 
   static Future<Map<String, dynamic>> createPost({
