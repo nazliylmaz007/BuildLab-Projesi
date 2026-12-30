@@ -2432,6 +2432,7 @@ class _MessagesPageState extends State<MessagesPage> with WidgetsBindingObserver
   late Future<List<_Json>> _conversations;
   Timer? _timer;
   bool _refreshing = false;
+  final Set<String> _deleting = {};
 
   @override
   void initState() {
@@ -2521,6 +2522,35 @@ class _MessagesPageState extends State<MessagesPage> with WidgetsBindingObserver
     }
   }
 
+  Future<void> _deleteConversation(String id, String name) async {
+    if (_deleting.contains(id)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sohbeti sil'),
+        content: Text('$name ile sohbetin ve eski mesajların senin listenden kaldırılacak. Karşı tarafın mesajları kalacak.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Vazgeç')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Sohbeti sil')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    _deleting.add(id);
+    try {
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
+      await KariyerApi.deleteConversation(idToken: token, conversationId: id);
+      if (!mounted) return;
+      setState(() => _conversations = _loadConversations());
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sohbet listenden silindi.')));
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(error is KariyerApiException ? error.message : 'Sohbet silinemedi.'),
+      ));
+    } finally { _deleting.remove(id); }
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
@@ -2593,6 +2623,7 @@ class _MessagesPageState extends State<MessagesPage> with WidgetsBindingObserver
                 final unread = (c['unreadCount'] as num?)?.toInt() ?? 0;
                 return InkWell(
                   borderRadius: BorderRadius.circular(14),
+                  onLongPress: () => _deleteConversation(_string(c['_id']), name),
                   onTap: () async {
                     await Navigator.of(context).push<void>(
                       MaterialPageRoute<void>(
@@ -2648,6 +2679,13 @@ class _MessagesPageState extends State<MessagesPage> with WidgetsBindingObserver
                         Text(
                           _timeAgo(c['lastMessageAt']),
                           style: const TextStyle(color: labMuted, fontSize: 11),
+                        ),
+                        PopupMenuButton<String>(
+                          tooltip: 'Sohbet seçenekleri',
+                          onSelected: (_) => _deleteConversation(_string(c['_id']), name),
+                          itemBuilder: (_) => const [
+                            PopupMenuItem(value: 'delete', child: Text('Sohbeti sil')),
+                          ],
                         ),
                       ],
                     ),
