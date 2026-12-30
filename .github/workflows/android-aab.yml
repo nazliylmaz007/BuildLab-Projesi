@@ -38,7 +38,7 @@ jobs:
           for value in "$KEY_BASE64" "$STORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD"; do
             [[ -n "$value" ]] || { echo "::error::Configure all four Play upload key secrets"; exit 1; }
           done
-          KEYSTORE_PATH="$RUNNER_TEMP/buildlab-play-upload.jks"
+          KEYSTORE_PATH="$RUNNER_TEMP/karina-play-upload.jks"
           umask 077
           printf '%s' "$KEY_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           CERT_INFO=$(keytool -list -v -keystore "$KEYSTORE_PATH" -alias "$KEY_ALIAS" -storepass:env STORE_PASSWORD)
@@ -62,7 +62,7 @@ jobs:
         run: jarsigner -verify build/app/outputs/bundle/release/app-release.aab
       - uses: actions/upload-artifact@v4
         with:
-          name: buildlab-play-aab
+          name: karina-play-aab
           path: build/app/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 7

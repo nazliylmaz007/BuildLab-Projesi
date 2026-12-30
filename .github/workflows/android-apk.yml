@@ -39,7 +39,7 @@ jobs:
             echo "::error::Add the BUILDLAB_SIGNING_KEY_BASE64 repository secret before building the APK."
             exit 1
           fi
-          KEYSTORE_PATH="$RUNNER_TEMP/buildlab-debug.keystore"
+          KEYSTORE_PATH="$RUNNER_TEMP/karina-debug.keystore"
           printf '%s' "$BUILDLAB_SIGNING_KEY_BASE64" | base64 --decode > "$KEYSTORE_PATH"
           echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
           echo "ANDROID_KEYSTORE_PASSWORD=android" >> "$GITHUB_ENV"
@@ -57,7 +57,7 @@ jobs:
       - name: Save APK for download
         uses: actions/upload-artifact@v4
         with:
-          name: buildlab-android-apk
+          name: karina-android-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
           retention-days: 7
