@@ -34,7 +34,7 @@ class KariyerApp extends StatelessWidget {
       listenable: labThemeController,
       builder: (context, _) => MaterialApp(
         debugShowCheckedModeBanner: false,
-        title: 'BuildLab',
+        title: 'Karina',
         theme: labThemeController.theme,
         builder: (context, child) => Container(
           color: const Color(0xFFE9EDF4),

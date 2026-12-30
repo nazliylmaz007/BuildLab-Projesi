@@ -593,7 +593,7 @@ class _PostCard extends StatelessWidget {
               _PostAttachments(attachments: post['attachments']),
               const SizedBox(height: 8),
               Text(
-                tags.isEmpty ? '#BuildLab' : tags,
+                tags.isEmpty ? '#Karina' : tags,
                 style: const TextStyle(color: _blue, fontSize: 13),
               ),
               const Divider(height: 20),
@@ -672,7 +672,7 @@ class _PostAttachments extends StatelessWidget {
                 trailing: const Icon(Icons.open_in_new, size: 18),
                 onTap: () async {
                   try {
-                    await const MethodChannel('buildlab/files')
+                    await const MethodChannel('karina/files')
                         .invokeMethod<bool>('openUrl', {
                           'url': file['url']?.toString() ?? '',
                         });
@@ -2631,7 +2631,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
                                     radius: 18,
                                   ),
                                   title: Text(
-                                    _string(actor['fullName'], 'BuildLab'),
+                                    _string(actor['fullName'], 'Karina'),
                                     style: const TextStyle(
                                       fontWeight: FontWeight.w700,
                                       fontSize: 14,

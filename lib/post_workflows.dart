@@ -351,7 +351,7 @@ class _CreatePostPageState extends State<CreatePostPage> {
 
   Future<void> _documents() async {
     try {
-      final files = await const MethodChannel('buildlab/files')
+      final files = await const MethodChannel('karina/files')
           .invokeMethod<List<dynamic>>('pickDocuments');
       if (files == null || !mounted) return;
       final additions = files

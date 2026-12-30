@@ -24,7 +24,7 @@ Future<void> _openLabUrl(BuildContext context, String url) async {
       uri.host.isEmpty)
     return;
   try {
-    await const MethodChannel('buildlab/files')
+    await const MethodChannel('karina/files')
         .invokeMethod<bool>('openUrl', {'url': uri.toString()});
   } catch (_) {
     if (context.mounted)
