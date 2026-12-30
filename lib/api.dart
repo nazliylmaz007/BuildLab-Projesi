@@ -339,6 +339,19 @@ class KariyerApi {
         idToken: idToken);
   }
 
+  static Future<void> deleteMessage({
+    required String idToken,
+    required String conversationId,
+    required String messageId,
+    required bool forEveryone,
+  }) async {
+    await _request(
+      'DELETE',
+      '/api/conversations/${Uri.encodeComponent(conversationId)}/messages/${Uri.encodeComponent(messageId)}?scope=${forEveryone ? 'everyone' : 'me'}',
+      idToken: idToken,
+    );
+  }
+
   static Future<Map<String, dynamic>> sendMessage({
     required String idToken,
     required String conversationId,
