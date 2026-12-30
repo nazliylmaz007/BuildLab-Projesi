@@ -11,7 +11,7 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
-    private val channelName = "buildlab/files"
+    private val channelName = "karina/files"
     private var pendingFileResult: MethodChannel.Result? = null
     private val pickDocumentsRequest = 4107
 
