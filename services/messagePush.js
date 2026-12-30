@@ -38,6 +38,7 @@ async function sendMessagePush(userId, conversationId, senderName) {
       method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: { token: device.token,
         notification: { title: senderName || 'Karina', body: 'Sana yeni bir mesaj gönderdi.' },
+        webpush: { fcm_options: { link: 'https://kariyer-app-d5a6f.web.app/' } },
         data: { type: 'message', conversationId: String(conversationId), senderName: String(senderName || 'Karina') },
       } }), signal: AbortSignal.timeout(10000),
     });
