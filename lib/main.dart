@@ -36,14 +36,16 @@ class KariyerApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         title: 'Karina',
         theme: labThemeController.theme,
-        builder: (context, child) => Container(
-          color: const Color(0xFFE9EDF4),
-          alignment: Alignment.center,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 430),
-            child: child,
-          ),
-        ),
+        builder: (context, child) => kIsWeb
+            ? child ?? const SizedBox.shrink()
+            : Container(
+                color: const Color(0xFFE9EDF4),
+                alignment: Alignment.center,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 430),
+                  child: child,
+                ),
+              ),
         home: const AuthGate(),
       ),
     );

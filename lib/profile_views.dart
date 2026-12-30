@@ -239,7 +239,7 @@ class _ProfileOverview extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(top: 9),
             child: _PostCard(
-              post: post,
+              post: isOwn ? {...post, 'isOwner': true} : post,
               liked: post['isLiked'] == true,
               onLike: () => onLike(post),
               onOpen: () => onPost(post),

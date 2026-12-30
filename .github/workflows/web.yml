@@ -1,0 +1,46 @@
+name: Karina Web
+
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: Publish to Firebase Hosting
+        type: boolean
+        default: false
+  push:
+    branches: [main, codex/buildlab-free-deploy]
+    paths:
+      - 'lib/**'
+      - 'web/**'
+      - 'pubspec.*'
+      - 'assets/**'
+      - 'firebase.json'
+      - '.github/workflows/web.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build web --release --dart-define=API_BASE_URL=https://buildlab-api.onrender.com
+      - uses: actions/upload-artifact@v4
+        with:
+          name: karina-web
+          path: build/web
+          if-no-files-found: error
+      - name: Deploy to Firebase Hosting
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KARINA }}
+          projectId: kariyer-app-d5a6f
+          channelId: live

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
@@ -26,6 +27,22 @@ const _line = Color(0xFFE2E8F0);
 const _surface = Colors.white;
 
 typedef _Json = Map<String, dynamic>;
+
+String? _devicePushToken;
+bool get _supportsDevicePush => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+Future<void> _signOutWithPush() async {
+  final token = _devicePushToken;
+  final user = FirebaseAuth.instance.currentUser;
+  if (_supportsDevicePush && token != null && user != null) {
+    try {
+      final idToken = await user.getIdToken();
+      if (idToken != null) await KariyerApi.removePushToken(idToken: idToken, token: token);
+    } catch (_) { /* Sign-out must still work offline. */ }
+  }
+  _devicePushToken = null;
+  await FirebaseAuth.instance.signOut();
+}
 
 class AppShell extends StatefulWidget {
   const AppShell({
@@ -48,6 +65,65 @@ class _AppShellState extends State<AppShell> {
   bool _dark = labThemeController.dark;
   bool _highContrast = labThemeController.contrast;
   String _colorBlindMode = labThemeController.mode;
+  StreamSubscription<String>? _pushTokenSubscription;
+  StreamSubscription<RemoteMessage>? _foregroundPush, _openedPush;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_supportsDevicePush) WidgetsBinding.instance.addPostFrameCallback((_) => _startPush());
+  }
+
+  Future<void> _registerPush(String token) async {
+    final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
+    if (idToken == null || !mounted) return;
+    await KariyerApi.registerPushToken(idToken: idToken, token: token);
+    _devicePushToken = token;
+  }
+
+  Future<void> _startPush() async {
+    try {
+      final messaging = FirebaseMessaging.instance;
+      final permission = await messaging.requestPermission();
+      if (!mounted || permission.authorizationStatus == AuthorizationStatus.denied) return;
+      _pushTokenSubscription = messaging.onTokenRefresh.listen((token) async {
+        try { await _registerPush(token); } catch (_) {}
+      });
+      _foregroundPush = FirebaseMessaging.onMessage.listen((message) {
+        if (!mounted || message.data['type'] != 'message') return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('${message.data['senderName'] ?? 'Karina'} sana mesaj gönderdi.'),
+          action: SnackBarAction(label: 'Mesajlar', onPressed: () { if (mounted) _selectTab(4); }),
+        ));
+      });
+      _openedPush = FirebaseMessaging.onMessageOpenedApp.listen(_openPush);
+      final token = await messaging.getToken();
+      if (token != null) await _registerPush(token);
+      final initial = await messaging.getInitialMessage();
+      if (initial != null) _openPush(initial);
+    } catch (_) {
+      // In-app unread indicators remain available if device push is unavailable.
+    }
+  }
+
+  void _openPush(RemoteMessage message) {
+    if (!mounted || message.data['type'] != 'message') return;
+    _selectTab(4);
+    final id = message.data['conversationId'];
+    if (id != null && id.isNotEmpty) {
+      Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => ChatPage(conversationId: id, name: message.data['senderName'] ?? 'Karina'),
+      ));
+    }
+  }
+
+  @override
+  void dispose() {
+    _pushTokenSubscription?.cancel();
+    _foregroundPush?.cancel();
+    _openedPush?.cancel();
+    super.dispose();
+  }
 
   Future<void> _push(Widget page) async {
     await Navigator.of(context)
@@ -64,6 +140,11 @@ class _AppShellState extends State<AppShell> {
     _profileKey.currentState?.addPost(published);
     ScaffoldMessenger.of(context)
         .showSnackBar(const SnackBar(content: Text('Gönderin paylaşıldı.')));
+  }
+
+  void _selectTab(int value) {
+    setState(() => _tab = value);
+    if (value == 5) _profileKey.currentState?.reloadPosts();
   }
 
   @override
@@ -83,7 +164,7 @@ class _AppShellState extends State<AppShell> {
       ExplorePage(onOpenCareer: () => setState(() => _tab = 3)),
       const ProjectsPage(),
       Builder(builder: widget.careerBuilder),
-      const MessagesPage(),
+      MessagesPage(active: _tab == 4),
       ProfilePage(
         key: _profileKey,
         active: _tab == 5,
@@ -110,16 +191,174 @@ class _AppShellState extends State<AppShell> {
     ];
     return Theme(
       data: theme,
-      child: Scaffold(
-        body: SafeArea(
-          child: IndexedStack(index: _tab, children: pages),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final desktop = kIsWeb && constraints.maxWidth >= 900;
+          final showDetails = desktop && constraints.maxWidth >= 1200;
+          final content = IndexedStack(index: _tab, children: pages);
+          return Scaffold(
+            body: SafeArea(
+              child: desktop
+                  ? Row(
+                      children: [
+                        _WebNavigation(selected: _tab, onSelected: _selectTab),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 780),
+                              child: content,
+                            ),
+                          ),
+                        ),
+                        if (showDetails)
+                          _WebCommunityPanel(
+                            onCompose: _compose,
+                            onExplore: () => _selectTab(1),
+                            onCareer: () => _selectTab(3),
+                          ),
+                      ],
+                    )
+                  : content,
+            ),
+            bottomNavigationBar: desktop
+                ? null
+                : _LabNavigation(selected: _tab, onSelected: _selectTab),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _WebNavigation extends StatelessWidget {
+  const _WebNavigation({required this.selected, required this.onSelected});
+  final int selected;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: 224,
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(right: BorderSide(color: colors.outline)),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 28, 16, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 8, bottom: 28),
+              child: Row(
+                children: [
+                  Icon(Icons.terminal_rounded, color: colors.primary, size: 30),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Karina',
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            for (var i = 0; i < _LabNavigation.labels.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 5),
+                child: ListTile(
+                  selected: selected == i,
+                  selectedTileColor: colors.primary.withValues(alpha: .12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  leading: Icon(
+                    _LabNavigation.icons[i],
+                    color: selected == i ? colors.primary : colors.onSurface,
+                  ),
+                  title: Text(
+                    _LabNavigation.labels[i],
+                    style: TextStyle(
+                      fontWeight: selected == i
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: selected == i ? colors.primary : colors.onSurface,
+                    ),
+                  ),
+                  onTap: () => onSelected(i),
+                ),
+              ),
+          ],
         ),
-        bottomNavigationBar: _LabNavigation(
-          selected: _tab,
-          onSelected: (value) {
-            setState(() => _tab = value);
-            if (value == 5) _profileKey.currentState?.reloadPosts();
-          },
+      ),
+    );
+  }
+}
+
+class _WebCommunityPanel extends StatelessWidget {
+  const _WebCommunityPanel({
+    required this.onCompose,
+    required this.onExplore,
+    required this.onCareer,
+  });
+  final VoidCallback onCompose;
+  final VoidCallback onExplore;
+  final VoidCallback onCareer;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: 270,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(12, 24, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FilledButton.icon(
+              onPressed: onCompose,
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Gönderi oluştur'),
+            ),
+            const SizedBox(height: 20),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Karina topluluğu',
+                      style: TextStyle(
+                        color: colors.onSurface,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Projeleri keşfet, geliştiricilerle bağlantı kur.',
+                    ),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: onExplore,
+                      icon: const Icon(Icons.explore_outlined),
+                      label: const Text('Keşfet'),
+                    ),
+                    TextButton.icon(
+                      onPressed: onCareer,
+                      icon: const Icon(Icons.work_outline),
+                      label: const Text('Kariyer alanları'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -236,11 +475,7 @@ class _PageHeader extends StatelessWidget {
           tooltip: 'Mesajlar',
         ),
       if (onNotifications != null)
-        LabIconBox(
-          icon: Icons.notifications_none,
-          onTap: onNotifications,
-          tooltip: 'Bildirimler',
-        ),
+        _UnreadNotificationIcon(onTap: onNotifications!),
       if (onSettings != null)
         LabIconBox(
           icon: Icons.settings_outlined,
@@ -249,6 +484,64 @@ class _PageHeader extends StatelessWidget {
         ),
       if (trailing != null) trailing!,
     ],
+  );
+}
+
+class _UnreadNotificationIcon extends StatefulWidget {
+  const _UnreadNotificationIcon({required this.onTap});
+  final VoidCallback onTap;
+  @override
+  State<_UnreadNotificationIcon> createState() => _UnreadNotificationIconState();
+}
+
+class _UnreadNotificationIconState extends State<_UnreadNotificationIcon>
+    with WidgetsBindingObserver {
+  Timer? _timer;
+  bool _unread = false, _loading = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _start();
+  }
+  void _start() {
+    _timer?.cancel();
+    _refresh();
+    _timer = Timer.periodic(const Duration(seconds: 10), (_) => _refresh());
+  }
+  Future<void> _refresh() async {
+    if (_loading) return;
+    _loading = true;
+    try {
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (token == null) return;
+      final items = await KariyerApi.notifications(idToken: token);
+      final unread = items.any((n) => n['readAt'] == null);
+      if (mounted && unread != _unread) setState(() => _unread = unread);
+    } catch (_) {
+      // Keep the last known state while offline.
+    } finally {
+      _loading = false;
+    }
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _start();
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) _timer?.cancel();
+  }
+  @override
+  void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) => Badge(
+    isLabelVisible: _unread,
+    child: LabIconBox(icon: Icons.notifications_none, onTap: () {
+      widget.onTap();
+      _refresh();
+    }, tooltip: 'Bildirimler'),
   );
 }
 
@@ -2004,19 +2297,54 @@ class _PostDetailPageState extends State<PostDetailPage> {
 }
 
 class MessagesPage extends StatefulWidget {
-  const MessagesPage({super.key});
+  const MessagesPage({super.key, this.active = true});
+  final bool active;
   @override
   State<MessagesPage> createState() => _MessagesPageState();
 }
 
-class _MessagesPageState extends State<MessagesPage> {
+class _MessagesPageState extends State<MessagesPage> with WidgetsBindingObserver {
   final _search = TextEditingController();
   late Future<List<_Json>> _conversations;
+  Timer? _timer;
+  bool _refreshing = false;
 
   @override
   void initState() {
     super.initState();
     _conversations = _loadConversations();
+    WidgetsBinding.instance.addObserver(this);
+    _scheduleRefresh();
+  }
+
+  void _scheduleRefresh() {
+    _timer?.cancel();
+    if (widget.active) {
+      _timer = Timer.periodic(const Duration(seconds: 8), (_) => _refresh());
+    }
+  }
+  Future<void> _refresh() async {
+    if (_refreshing || !mounted || !widget.active) return;
+    _refreshing = true;
+    try {
+      final items = await _loadConversations();
+      if (mounted && widget.active) setState(() => _conversations = Future.value(items));
+    } catch (_) {
+      // A transient network failure should not erase the conversation list.
+    } finally { _refreshing = false; }
+  }
+  @override
+  void didUpdateWidget(covariant MessagesPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) {
+      _scheduleRefresh();
+      if (widget.active) _refresh();
+    }
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) { _scheduleRefresh(); _refresh(); }
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) _timer?.cancel();
   }
 
   Future<List<_Json>> _loadConversations() async {
@@ -2071,6 +2399,8 @@ class _MessagesPageState extends State<MessagesPage> {
 
   @override
   void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
     super.dispose();
   }
@@ -2136,6 +2466,7 @@ class _MessagesPageState extends State<MessagesPage> {
               itemBuilder: (context, i) {
                 final c = entries[i], p = _asMap(entries[i]['otherUser']);
                 final name = _string(p['fullName'], 'Kullanıcı');
+                final unread = (c['unreadCount'] as num?)?.toInt() ?? 0;
                 return InkWell(
                   borderRadius: BorderRadius.circular(14),
                   onTap: () async {
@@ -2167,8 +2498,9 @@ class _MessagesPageState extends State<MessagesPage> {
                             children: [
                               Text(
                                 name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
+                                style: TextStyle(
+                                  fontWeight: unread > 0 ? FontWeight.w800 : FontWeight.w700,
+                                  color: unread > 0 ? Theme.of(context).colorScheme.onSurface : null,
                                 ),
                               ),
                               const SizedBox(height: 4),
@@ -2176,14 +2508,19 @@ class _MessagesPageState extends State<MessagesPage> {
                                 _string(c['lastMessage'], 'Sohbeti aç'),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: labMuted,
+                                style: TextStyle(
+                                  color: unread > 0 ? Theme.of(context).colorScheme.onSurface : labMuted,
+                                  fontWeight: unread > 0 ? FontWeight.w700 : FontWeight.normal,
                                   fontSize: 13,
                                 ),
                               ),
                             ],
                           ),
                         ),
+                        if (unread > 0) ...[
+                          const Icon(Icons.circle, size: 9, color: labBlue),
+                          const SizedBox(width: 6),
+                        ],
                         Text(
                           _timeAgo(c['lastMessageAt']),
                           style: const TextStyle(color: labMuted, fontSize: 11),
@@ -2319,15 +2656,40 @@ class ChatPage extends StatefulWidget {
   State<ChatPage> createState() => _ChatPageState();
 }
 
-class _ChatPageState extends State<ChatPage> {
+class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final _controller = TextEditingController();
   late Future<List<_Json>> _messages;
-  bool _sending = false;
+  Timer? _timer;
+  bool _sending = false, _refreshing = false;
+  String _signature = '';
 
   @override
   void initState() {
     super.initState();
     _messages = _loadMessages();
+    WidgetsBinding.instance.addObserver(this);
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 5), (_) => _refreshMessages());
+  }
+  Future<void> _refreshMessages() async {
+    if (_refreshing || _sending || !mounted) return;
+    _refreshing = true;
+    try {
+      final previous = _signature;
+      final items = await _loadMessages();
+      if (mounted && previous != _signature) setState(() => _messages = Future.value(items));
+    } catch (_) {
+      // Preserve the open chat while the network is unavailable.
+    } finally { _refreshing = false; }
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) { _startPolling(); _refreshMessages(); }
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) _timer?.cancel();
   }
 
   Future<List<_Json>> _loadMessages() async {
@@ -2336,10 +2698,17 @@ class _ChatPageState extends State<ChatPage> {
       throw const KariyerApiException('Mesajlar için hesabına giriş yap.');
     final token = await user.getIdToken();
     if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
-    return KariyerApi.conversationMessages(
+    final messages = await KariyerApi.conversationMessages(
       idToken: token,
       conversationId: widget.conversationId,
     );
+    _signature = messages.map((m) => _string(m['_id'])).join(',');
+    if (messages.any((m) => m['isMine'] != true && m['readAt'] == null)) {
+      try {
+        await KariyerApi.readConversation(idToken: token, conversationId: widget.conversationId);
+      } catch (_) { /* Older servers may not support read receipts yet. */ }
+    }
+    return messages;
   }
 
   Future<void> _sendMessage() async {
@@ -2376,6 +2745,8 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }
@@ -2407,9 +2778,10 @@ class _ChatPageState extends State<ChatPage> {
                   child: Text('Bu sohbette henüz mesaj yok.'),
                 );
               return ListView(
+                reverse: true,
                 padding: const EdgeInsets.all(16),
                 children: [
-                  for (final message in messages)
+                  for (final message in messages.reversed)
                     Align(
                       alignment: message['isMine'] == true
                           ? Alignment.centerRight
@@ -2747,7 +3119,7 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
     if (confirm != true || !mounted) return;
-    await FirebaseAuth.instance.signOut();
+    await _signOutWithPush();
     if (mounted) Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
@@ -2906,7 +3278,7 @@ class AccountSettingsPage extends StatelessWidget {
             onPressed: user == null
                 ? null
                 : () async {
-                    await FirebaseAuth.instance.signOut();
+                    await _signOutWithPush();
                     if (context.mounted)
                       Navigator.of(context).popUntil((route) => route.isFirst);
                   },

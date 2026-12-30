@@ -114,6 +114,14 @@ class KariyerApi {
     await _request('PATCH', '/api/notifications/read', idToken: idToken);
   }
 
+  static Future<void> registerPushToken({required String idToken, required String token}) async {
+    await _request('POST', '/api/push-tokens', idToken: idToken, body: {'token': token});
+  }
+
+  static Future<void> removePushToken({required String idToken, required String token}) async {
+    await _request('DELETE', '/api/push-tokens', idToken: idToken, body: {'token': token});
+  }
+
   static Future<List<Map<String, dynamic>>> myPosts({
     required String idToken,
   }) async {
@@ -321,6 +329,14 @@ class KariyerApi {
     if (response is! List)
       throw const KariyerApiException('Mesajlar alınamadı.');
     return response.whereType<Map<String, dynamic>>().toList(growable: false);
+  }
+
+  static Future<void> readConversation({
+    required String idToken,
+    required String conversationId,
+  }) async {
+    await _request('PATCH', '/api/conversations/${Uri.encodeComponent(conversationId)}/read',
+        idToken: idToken);
   }
 
   static Future<Map<String, dynamic>> sendMessage({
