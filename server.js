@@ -464,7 +464,7 @@ app.get("/api/notifications", requireFirebaseUser, async (req, res, next) => {
 
 app.get("/api/conversations", requireFirebaseUser, async (req, res, next) => {
   try {
-    const conversations = await Conversation.find({ participants: req.karinaUser._id })
+    const conversations = await Conversation.find({ participants: req.karinaUser._id, hiddenFor: { $ne: req.karinaUser._id } })
       .sort({ lastMessageAt: -1 })
       .populate("participants", "fullName username avatarUrl role")
       .lean();
@@ -503,6 +503,7 @@ app.post("/api/conversations", requireFirebaseUser, async (req, res, next) => {
       return res.status(403).json({ message: "Bu kullanıcıya mesaj gönderilemiyor." });
     let conversation = await Conversation.findOne({ participants: { $all: [req.karinaUser._id, recipient._id], $size: 2 } });
     if (!conversation) conversation = await Conversation.create({ participants: [req.karinaUser._id, recipient._id] });
+    else await Conversation.updateOne({ _id: conversation._id }, { $pull: { hiddenFor: req.karinaUser._id } });
     await conversation.populate("participants", "fullName username avatarUrl role");
     return res.status(200).json({
       ...conversation.toObject(),
@@ -511,6 +512,21 @@ app.post("/api/conversations", requireFirebaseUser, async (req, res, next) => {
   } catch (error) {
     return next(error);
   }
+});
+
+app.delete("/api/conversations/:id", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const { id } = req.params;
+    const userId = req.karinaUser._id;
+    if (!mongoose.isValidObjectId(id)) return res.status(404).json({ message: "Sohbet bulunamadı." });
+    const conversation = await Conversation.findOne({ _id: id, participants: userId }).select("_id");
+    if (!conversation) return res.status(404).json({ message: "Sohbet bulunamadı." });
+    const cutoff = new Date();
+    await Message.updateMany({ conversation: id, createdAt: { $lte: cutoff } }, { $addToSet: { hiddenFor: userId } });
+    await Notification.deleteMany({ recipient: userId, conversation: id, type: "message", createdAt: { $lte: cutoff } });
+    await Conversation.updateOne({ _id: id, participants: userId, lastMessageAt: { $lte: cutoff } }, { $addToSet: { hiddenFor: userId } });
+    return res.json({ deleted: true });
+  } catch (error) { return next(error); }
 });
 
 app.get("/api/conversations/:id/messages", requireFirebaseUser, async (req, res, next) => {
@@ -590,6 +606,7 @@ app.post("/api/conversations/:id/messages", requireFirebaseUser, async (req, res
     conversation.lastMessage = text;
     conversation.lastMessageAt = message.createdAt;
     await conversation.save();
+    await Conversation.updateOne({ _id: conversation._id }, { $pull: { hiddenFor: { $in: conversation.participants } } });
     if (recipient) {
       try {
         await Notification.create({ recipient, actor: req.karinaUser._id, conversation: conversation._id, messageId: message._id, type: "message", message: text });
