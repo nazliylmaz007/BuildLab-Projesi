@@ -317,6 +317,13 @@ class KariyerApi {
     return response;
   }
 
+  static Future<void> deleteConversation({
+    required String idToken,
+    required String conversationId,
+  }) async {
+    await _request('DELETE', '/api/conversations/${Uri.encodeComponent(conversationId)}', idToken: idToken);
+  }
+
   static Future<List<Map<String, dynamic>>> conversationMessages({
     required String idToken,
     required String conversationId,
