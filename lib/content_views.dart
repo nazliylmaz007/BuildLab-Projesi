@@ -435,6 +435,64 @@ class _BlockedUsersPageState extends State<_BlockedUsersPage> {
   );
 }
 
+const _technologyDescriptions = <String, String>{
+  'flutter': 'Flutter, Dart ile mobil, web ve masaüstü uygulamaları geliştirmek için kullanılan bir arayüz araç takımıdır.',
+  'mongodb': 'MongoDB, verileri JSON benzeri belgeler halinde saklayan bir NoSQL veritabanıdır.',
+  'node.js': 'Node.js, JavaScript kodunu sunucuda çalıştırmayı sağlayan bir çalışma ortamıdır.',
+  'nodejs': 'Node.js, JavaScript kodunu sunucuda çalıştırmayı sağlayan bir çalışma ortamıdır.',
+  'java': 'Java, JVM üzerinde çalışan, nesne yönelimli bir programlama dilidir.',
+  'python': 'Python, web geliştirme, veri bilimi ve otomasyonda kullanılan bir programlama dilidir.',
+  'javascript': 'JavaScript, web sayfalarına etkileşim eklemek ve sunucu uygulamaları geliştirmek için kullanılan bir dildir.',
+  'typescript': 'TypeScript, JavaScript üzerine tür denetimi ekleyen bir programlama dilidir.',
+  'react': 'React, bileşenlerle kullanıcı arayüzleri geliştirmek için kullanılan bir JavaScript kütüphanesidir.',
+  'dart': 'Dart, Flutter uygulamalarında da kullanılan bir programlama dilidir.',
+  'makine öğrenimi': 'Makine öğrenimi, sistemlerin verilerden örüntüler öğrenerek tahmin ve sınıflandırma yapmasını sağlar.',
+  'machine learning': 'Makine öğrenimi, sistemlerin verilerden örüntüler öğrenerek tahmin ve sınıflandırma yapmasını sağlar.',
+};
+
+void _openTechnology(BuildContext context, String name) {
+  Navigator.of(context).push<void>(MaterialPageRoute<void>(
+    builder: (_) => _TechnologyPage(name: name),
+  ));
+}
+
+class _TechnologyPage extends StatefulWidget {
+  const _TechnologyPage({required this.name});
+  final String name;
+  @override
+  State<_TechnologyPage> createState() => _TechnologyPageState();
+}
+
+class _TechnologyPageState extends State<_TechnologyPage> {
+  late final Future<List<_Json>> _projects = _visibleRecords(
+    '/api/projects?tech=${Uri.encodeQueryComponent(widget.name)}',
+  );
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.name)),
+    body: ListView(padding: const EdgeInsets.all(20), children: [
+      Text(widget.name, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w700)),
+      const SizedBox(height: 8),
+      Text(_technologyDescriptions[widget.name.toLowerCase().trim()] ??
+        'Bu teknolojiyle etiketlenen projeleri aşağıda görebilirsin.',
+        style: const TextStyle(color: labMuted, height: 1.4)),
+      const Divider(height: 32),
+      const Text('İlgili projeler', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+      FutureBuilder<List<_Json>>(future: _projects, builder: (context, snapshot) {
+        if (snapshot.hasError) return const Text('Projeler yüklenemedi.');
+        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        if (snapshot.data!.isEmpty) return const Text('Bu teknolojiyle ilgili proje bulunamadı.');
+        return Column(children: [
+          for (final project in snapshot.data!)
+            ListTile(title: Text(_string(project['title'], 'Proje')),
+              subtitle: Text(_string(project['description']), maxLines: 2, overflow: TextOverflow.ellipsis),
+              onTap: () => _openProject(context, project)),
+        ]);
+      }),
+    ]),
+  );
+}
+
 class _ProjectDetailPage extends StatefulWidget {
   const _ProjectDetailPage({required this.project});
   final _Json project;
@@ -458,13 +516,37 @@ class _ProjectDetailPageState extends State<_ProjectDetailPage> {
     final id = _string(_project['_id']);
     if (id.isEmpty) return;
     try {
-      final p = await KariyerApi.projectDetail(id);
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      final p = await KariyerApi.projectDetail(id, idToken: token);
       if (mounted)
         setState(() {
           _project = p;
         });
     } catch (_) {
       /* The original card remains available. */
+    }
+  }
+
+  Future<void> _deleteProject() async {
+    final confirmed = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
+      title: const Text('Projeyi sil?'),
+      content: const Text('Proje kalıcı olarak silinecek.'),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Vazgeç')),
+        FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Sil')),
+      ],
+    ));
+    if (confirmed != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await KariyerApi.deleteProject(idToken: await _sessionToken(), id: _string(_project['_id']));
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(error is KariyerApiException ? error.message : 'Proje silinemedi.'),
+      ));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -529,7 +611,10 @@ class _ProjectDetailPageState extends State<_ProjectDetailPage> {
     final repo = _string(_project['repoUrl']);
     final comments = _project['comments'] as List? ?? const [];
     return Scaffold(
-      appBar: AppBar(title: const Text('Proje Detayı')),
+      appBar: AppBar(title: const Text('Proje Detayı'), actions: [
+        if (_project['isOwner'] == true)
+          IconButton(tooltip: 'Projeyi sil', onPressed: _busy ? null : _deleteProject, icon: const Icon(Icons.delete_outline)),
+      ]),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [
@@ -587,7 +672,8 @@ class _ProjectDetailPageState extends State<_ProjectDetailPage> {
             spacing: 6,
             runSpacing: 5,
             children: [
-              for (final tag in tags) Chip(label: Text(tag.toString())),
+              for (final tag in tags) ActionChip(label: Text(tag.toString()),
+                onPressed: () => _openTechnology(context, tag.toString())),
             ],
           ),
           const SizedBox(height: 14),
@@ -681,17 +767,18 @@ class _ProjectDetailPageState extends State<_ProjectDetailPage> {
   }
 }
 
-void _openProject(BuildContext context, _Json project) {
-  Navigator.of(context).push(
-    MaterialPageRoute<void>(
+Future<bool> _openProject(BuildContext context, _Json project) async {
+  return await Navigator.of(context).push<bool>(
+    MaterialPageRoute<bool>(
       builder: (_) => _ProjectDetailPage(project: project),
     ),
-  );
+  ) ?? false;
 }
 
 class _ProjectCard extends StatelessWidget {
-  const _ProjectCard({required this.project});
+  const _ProjectCard({required this.project, this.onDeleted});
   final _Json project;
+  final VoidCallback? onDeleted;
   @override
   Widget build(BuildContext context) {
     final owner = _asMap(project['owner']);
@@ -699,7 +786,7 @@ class _ProjectCard extends StatelessWidget {
     final tags = project['techStack'] as List? ?? const [];
     final repo = _string(project['repoUrl']);
     return InkWell(
-      onTap: () => _openProject(context, project),
+      onTap: () async { if (await _openProject(context, project)) onDeleted?.call(); },
       borderRadius: BorderRadius.circular(14),
       child: LabPanel(
         child: Column(
@@ -742,8 +829,9 @@ class _ProjectCard extends StatelessWidget {
                 runSpacing: 4,
                 children: [
                   for (final tag in tags)
-                    Chip(
+                    ActionChip(
                       label: Text(tag.toString()),
+                      onPressed: () => _openTechnology(context, tag.toString()),
                       visualDensity: VisualDensity.compact,
                     ),
                 ],
@@ -853,6 +941,16 @@ class _ExploreItemState extends State<_ExploreItem> {
     final data = _asMap(widget.item['item']).isEmpty
         ? widget.item
         : _asMap(widget.item['item']);
+    if (widget.item['type'] == 'user') {
+      final name = _string(data['fullName'], 'Kullanıcı');
+      return LabPanel(child: ListTile(
+        leading: LabAvatar(name: name, url: _string(data['avatarUrl']), radius: 22),
+        title: Text(name, style: const TextStyle(fontWeight: FontWeight.w700)),
+        subtitle: Text('@${_string(data['username'])}'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => _openPerson(context, data),
+      ));
+    }
     final isPost = widget.item['type'] == 'post' || data.containsKey('content');
     final owner = _asMap(data[isPost ? 'author' : 'owner']);
     final name = _string(owner['fullName'], 'Kullanıcı');
@@ -939,8 +1037,18 @@ class _ExploreItemState extends State<_ExploreItem> {
                 runSpacing: 4,
                 children: [
                   for (final tag in tags)
-                    Chip(
+                    ActionChip(
                       label: Text(tag.toString()),
+                      onPressed: () {
+                        if (isPost) {
+                          Navigator.of(context).push<void>(MaterialPageRoute<void>(
+                            builder: (_) => Scaffold(body: SafeArea(child: ExplorePage(showBack: true,
+                              initialTag: tag.toString().replaceAll('#', '')))),
+                          ));
+                        } else {
+                          _openTechnology(context, tag.toString());
+                        }
+                      },
                       visualDensity: VisualDensity.compact,
                     ),
                 ],

@@ -1,5 +1,25 @@
 part of 'app_shell.dart';
 
+void _viewProfilePhoto(BuildContext context, String url, String name) {
+  if (url.isEmpty) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Profil fotoğrafı eklenmemiş.')),
+    );
+    return;
+  }
+  Navigator.of(context).push<void>(MaterialPageRoute<void>(
+    builder: (_) => Scaffold(
+      backgroundColor: Colors.black,
+      appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, title: Text(name)),
+      body: Center(child: InteractiveViewer(
+        minScale: 1, maxScale: 4,
+        child: Image.network(url, fit: BoxFit.contain,
+          errorBuilder: (_, __, ___) => const Text('Fotoğraf açılamadı.', style: TextStyle(color: Colors.white))),
+      )),
+    ),
+  ));
+}
+
 class _ProfileOverview extends StatelessWidget {
   const _ProfileOverview({
     required this.profile,
@@ -41,10 +61,14 @@ class _ProfileOverview extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  LabAvatar(
-                    name: name,
-                    url: _string(profile['avatarUrl']),
-                    radius: 33,
+                  InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => _viewProfilePhoto(context, _string(profile['avatarUrl']), name),
+                    child: LabAvatar(
+                      name: name,
+                      url: _string(profile['avatarUrl']),
+                      radius: 33,
+                    ),
                   ),
                   const SizedBox(width: 14),
                   Expanded(

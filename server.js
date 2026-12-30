@@ -64,6 +64,49 @@ app.use("/uploads", express.static(uploadsDirectory));
 app.set("trust proxy", 1);
 
 let postUploadBucket;
+let chatUploadBucket;
+const chatUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    const mime = file.mimetype.split(";")[0].toLowerCase();
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif",
+      "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/aac", "audio/mpeg",
+      "audio/webm", "audio/ogg", "audio/wav", "audio/x-wav", "video/webm"].includes(mime))
+      return cb(new Error("Bu dosya türü desteklenmiyor."));
+    return cb(null, true);
+  },
+});
+
+function storeChatMedia(file) {
+  return new Promise((resolve, reject) => {
+    const stream = chatUploadBucket.openUploadStream(crypto.randomUUID(), {
+      metadata: { contentType: file.mimetype },
+    });
+    stream.once("error", reject);
+    stream.once("finish", () => resolve(stream.id));
+    stream.end(file.buffer);
+  });
+}
+
+app.get("/api/conversations/:id/messages/:messageId/media", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const { id, messageId } = req.params;
+    if (!mongoose.isValidObjectId(id) || !mongoose.isValidObjectId(messageId))
+      return res.status(404).end();
+    const conversation = await Conversation.findOne({ _id: id, participants: req.karinaUser._id }).select("_id");
+    if (!conversation) return res.status(404).end();
+    const message = await Message.findOne({ _id: messageId, conversation: id,
+      hiddenFor: { $ne: req.karinaUser._id }, deletedAt: null });
+    if (!message?.media?.fileId) return res.status(404).end();
+    res.set("Content-Type", message.media.contentType || "application/octet-stream");
+    res.set("Cache-Control", "private, no-store");
+    res.set("X-Content-Type-Options", "nosniff");
+    const stream = chatUploadBucket.openDownloadStream(message.media.fileId);
+    stream.once("error", next);
+    return stream.pipe(res);
+  } catch (error) { return next(error); }
+});
 
 function storePostUpload(file) {
   if (!postUploadBucket) {
@@ -236,6 +279,11 @@ function postOptions(body) {
   };
 }
 
+function contentTags(content, tags) {
+  const written = [...content.matchAll(/#([\p{L}\p{N}_]+)/gu)].map(match => match[1]);
+  return [...new Set([...tags, ...written])].slice(0, 8);
+}
+
 app.get("/api/health", (_req, res) => {
   const connected = mongoose.connection.readyState === 1;
   res.status(connected ? 200 : 503).json({
@@ -291,14 +339,23 @@ app.get("/api/events", async (_req, res, next) => {
   }
 });
 
-app.get("/api/projects/:id/detail", async (req, res, next) => {
+app.delete("/api/projects/:id", requireFirebaseUser, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Proje bulunamadı." });
+    const project = await Project.findOneAndDelete({ _id: req.params.id, owner: req.karinaUser._id });
+    if (!project) return res.status(404).json({ message: "Proje bulunamadı veya silme yetkin yok." });
+    return res.json({ deleted: true });
+  } catch (error) { return next(error); }
+});
+
+app.get("/api/projects/:id/detail", optionalFirebaseUser, async (req, res, next) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Proje bulunamadı." });
   try {
     const project = await Project.findById(req.params.id)
       .populate("owner", "fullName username role avatarUrl")
       .populate("comments.user", "fullName username avatarUrl").lean();
     if (!project) return res.status(404).json({ message: "Proje bulunamadı." });
-    return res.json(project);
+    return res.json({ ...project, isOwner: Boolean(req.karinaUser && project.owner?._id?.equals(req.karinaUser._id)) });
   } catch (error) { return next(error); }
 });
 app.post("/api/projects/:id/like", requireFirebaseUser, async (req, res, next) => {
@@ -543,6 +600,7 @@ app.get("/api/conversations/:id/messages", requireFirebaseUser, async (req, res,
       _id: message._id, sender: message.sender, createdAt: message.createdAt,
       readAt: message.readAt, deletedAt: message.deletedAt,
       text: message.deletedAt ? "" : message.text,
+      media: message.deletedAt || !message.media?.fileId ? null : { kind: message.media.kind },
       isMine: Boolean(message.sender?._id?.equals(req.karinaUser._id)),
     })));
   } catch (error) {
@@ -572,7 +630,8 @@ app.delete("/api/conversations/:id/messages/:messageId", requireFirebaseUser, as
       await Message.updateOne({ _id: message._id }, { $addToSet: { hiddenFor: req.karinaUser._id } });
       await Notification.deleteMany({ ...notificationMatch, recipient: req.karinaUser._id });
     } else {
-      await Message.updateOne({ _id: message._id }, { $set: { text: "", deletedAt: message.deletedAt || new Date() } });
+      await Message.updateOne({ _id: message._id }, { $set: { text: "", deletedAt: message.deletedAt || new Date() }, $unset: { media: 1 } });
+      if (message.media?.fileId) await chatUploadBucket.delete(message.media.fileId).catch(() => {});
       await Notification.deleteMany(notificationMatch);
       await Conversation.updateOne({ _id: id, lastMessageAt: message.createdAt }, { $set: { lastMessage: "Bu mesaj silindi." } });
     }
@@ -592,24 +651,36 @@ app.patch("/api/conversations/:id/read", requireFirebaseUser, async (req, res, n
   } catch (error) { return next(error); }
 });
 
-app.post("/api/conversations/:id/messages", requireFirebaseUser, async (req, res, next) => {
+app.post("/api/conversations/:id/messages", requireFirebaseUser, chatUpload.single("media"), async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Sohbet bulunamadı." });
-    const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
-    if (!text || text.length > 2000) return res.status(400).json({ message: "Mesaj 1-2000 karakter olmalı." });
+    const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    if ((!text && !req.file) || text.length > 2000) return res.status(400).json({ message: "Mesaj veya dosya ekle." });
     const conversation = await Conversation.findOne({ _id: req.params.id, participants: req.karinaUser._id });
     if (!conversation) return res.status(404).json({ message: "Sohbet bulunamadı." });
     const recipient = conversation.participants.find((person) => !person.equals(req.karinaUser._id));
     if (recipient && await blockedBetween(req.karinaUser._id, recipient))
       return res.status(403).json({ message: "Bu kullanıcıya mesaj gönderilemiyor." });
-    const message = await Message.create({ conversation: conversation._id, sender: req.karinaUser._id, text });
-    conversation.lastMessage = text;
+    const media = req.file ? {
+      fileId: await storeChatMedia(req.file),
+      kind: req.file.mimetype.startsWith("image/") ? "image" : "audio",
+      contentType: req.file.mimetype,
+    } : undefined;
+    let message;
+    try {
+      message = await Message.create({ conversation: conversation._id, sender: req.karinaUser._id, text, media });
+    } catch (error) {
+      if (media) await chatUploadBucket.delete(media.fileId).catch(() => {});
+      throw error;
+    }
+    const preview = text || (media?.kind === "image" ? "Fotoğraf" : "Sesli mesaj");
+    conversation.lastMessage = preview;
     conversation.lastMessageAt = message.createdAt;
     await conversation.save();
     await Conversation.updateOne({ _id: conversation._id }, { $pull: { hiddenFor: { $in: conversation.participants } } });
     if (recipient) {
       try {
-        await Notification.create({ recipient, actor: req.karinaUser._id, conversation: conversation._id, messageId: message._id, type: "message", message: text });
+        await Notification.create({ recipient, actor: req.karinaUser._id, conversation: conversation._id, messageId: message._id, type: "message", message: preview });
       } catch (notificationError) {
         console.error("Mesaj bildirimi kaydedilemedi:", notificationError.message);
       }
@@ -658,7 +729,7 @@ app.post("/api/posts", requireFirebaseUser, postUpload.fields([
       author: req.karinaUser._id,
       content,
       ...options,
-      tags: options.tags.length ? options.tags : tags,
+      tags: contentTags(content, options.tags.length ? options.tags : tags),
       imageUrls: imageIds.map(id => `${publicBaseUrl}/api/uploads/${id}`),
       imageUrl: imageId ? `${publicBaseUrl}/api/uploads/${imageId}` : imageIds.length ? `${publicBaseUrl}/api/uploads/${imageIds[0]}` : "",
       attachments: documents.map((file, index) => ({
@@ -820,6 +891,7 @@ app.patch("/api/posts/:id", requireFirebaseUser, postUpload.fields([
     })));
     post.content = content;
     Object.assign(post, options);
+    post.tags = contentTags(content, options.tags);
     await post.save();
     await post.populate("author", "fullName username role avatarUrl");
     return res.json(post);
@@ -841,6 +913,10 @@ app.get("/api/feed/explore", optionalFirebaseUser, async (req, res, next) => {
     const hidden = await hiddenUsers(req.karinaUser);
     const postQuery = { ...visiblePosts(req.karinaUser), author: { $nin: hidden } };
     const projectQuery = { owner: { $nin: hidden } };
+    if (typeof req.query.tag === "string" && req.query.tag.trim()) {
+      postQuery.tags = { $regex: `^${escapeRegex(req.query.tag.trim().replace(/^#/, ""))}$`, $options: "i" };
+      projectQuery._id = { $exists: false };
+    }
     if (typeof req.query.topic === "string" && req.query.topic.trim()) {
       const topic = escapeRegex(req.query.topic.trim());
       postQuery.tags = { $regex: topic, $options: "i" };
@@ -1153,6 +1229,9 @@ if (!mongoUri) {
     .then(() => {
       postUploadBucket = new mongoose.mongo.GridFSBucket(mongoose.connection.db, {
         bucketName: "buildlab_uploads",
+      });
+      chatUploadBucket = new mongoose.mongo.GridFSBucket(mongoose.connection.db, {
+        bucketName: "karina_chat_media",
       });
       app.listen(port, "0.0.0.0", () => {
         console.log(`Kariyer API hazır: http://localhost:${port}`);

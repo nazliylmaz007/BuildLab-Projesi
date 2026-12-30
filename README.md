@@ -1,8 +1,35 @@
 # Karina Kariyer ve Yazılım Ağı
 
+Karina, geliştiricilerin proje ve gönderi paylaşabildiği, kişileri keşfedebildiği, takip edebildiği ve mesajlaşabildiği bir kariyer topluluğudur. Flutter ile web ve Android arayüzleri, Node.js ve Express ile sunucu hazırlanmıştır. MongoDB verileri saklar. Firebase Authentication oturum açmayı, Firebase Cloud Messaging mesaj bildirimlerini destekler.
+
+## Yayın ve kullanım
+
+- [Karina web uygulaması](https://kariyer-app-d5a6f.web.app/)
+- [Android APK derlemeleri](https://github.com/nazliylmaz007/Karina/actions/workflows/android-apk.yml) bölümünde başarılı çalışmayı açıp Artifacts alanından APK indirilebilir.
+- [API sağlık durumu](https://buildlab-api.onrender.com/api/health)
+
+Web uygulamasını açıp hesap oluşturabilir, profil düzenleyebilir, Keşfet üzerinden kişi ve proje arayabilir ve mesaj gönderebilirsiniz. Android uygulaması aynı sunucuyu kullanır.
+
+## Ekip ve katkılar
+
+GitHub geçmişinde görülen katkılar aşağıdadır. Bağlantılar ekip üyelerinin GitHub hesaplarına gider.
+
+| Ekip üyesi | Katkılar |
+| --- | --- |
+| [Nazlı Yılmaz](https://github.com/nazliylmaz007) | Flutter web ve Android arayüzleri, profil ve mesajlaşma akışları, yayın ayarları |
+| [Hatice Eroğlu](https://github.com/erogluhatice034) | İş ilanları ve kolay başvuru, örnek veriler, Flutter arayüz düzenlemeleri |
+| [Nurdane](https://github.com/nurdanegundogan6-cmd) | Frontend ve kariyer ekranları, frontend teslim notları |
+| [Suna](https://github.com/sunabngl2512-svg) | Kod çalıştırma ekranına eklenen kodlar |
+
+## Gizli bilgiler
+
+MongoDB bağlantı parolası, Firebase yönetici özel anahtarı ve Android imzalama anahtarları depoya eklenmez. Sunucu sırlarını Render ortam değişkenlerinde, yayın anahtarlarını GitHub Actions Secrets alanında saklayın. Firebase istemci yapılandırması uygulamanın herkese açık ayarlarını içerir. API anahtarlarına uygun kısıtlamalar uygulayın.
+
+## Teknik kurulum ve API
+
 Node.js, Express ve Mongoose ile hazırlanmış; kariyer alanlarını ve bu alanlara bağlı kod etkinliklerini sunan REST API.
 
-> **Uygulama durumu:** Bu depodaki sunucu şu anda `GET /api/health`, `GET /api/careers`, `GET /api/careers/:idOrSlug` uçlarını ve çalıştırıcı bağlı değilken açıkça `503` döndüren `POST /api/code/run` uç noktasını içerir. Aşağıdaki diğer uç noktalar bu ilk sürümde henüz sunucuya eklenmemiştir.
+Kod çalıştırma hizmeti bağlı değilse `POST /api/code/run` isteği `503` döndürebilir. Aşağıdaki örneklerdeki hesaplar ve adresler temsilidir.
 
 ## Gereksinimler
 

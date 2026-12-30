@@ -92,6 +92,36 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script src="flutter_bootstrap.js" async></script>
+  <script>
+    (async function () {
+      // Remove only old Flutter caches. Keep the messaging worker and its data.
+      if ('serviceWorker' in navigator) {
+        try {
+          var registrations = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(registrations.filter(function (r) {
+            var worker = r.active || r.waiting || r.installing;
+            return worker && worker.scriptURL.indexOf('flutter_service_worker.js') !== -1;
+          }).map(function (r) { return r.unregister(); }));
+          if ('caches' in window) {
+            var names = await caches.keys();
+            await Promise.all(names.filter(function (name) {
+              return ['flutter-app-cache', 'flutter-temp-cache', 'flutter-app-manifest'].indexOf(name) !== -1;
+            }).map(function (name) { return caches.delete(name); }));
+          }
+          if (navigator.serviceWorker.controller &&
+              navigator.serviceWorker.controller.scriptURL.indexOf('flutter_service_worker.js') !== -1 &&
+              !sessionStorage.getItem('karina-refresh-20261230')) {
+            sessionStorage.setItem('karina-refresh-20261230', '1');
+            location.reload();
+            return;
+          }
+        } catch (_) {}
+      }
+      var script = document.createElement('script');
+      script.src = 'flutter_bootstrap.js?v=20261230-2';
+      script.async = true;
+      document.body.appendChild(script);
+    })();
+  </script>
 </body>
 </html>

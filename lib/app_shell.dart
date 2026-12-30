@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
@@ -11,6 +12,8 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:record/record.dart';
+import 'package:audioplayers/audioplayers.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
 
@@ -28,6 +31,28 @@ const _line = Color(0xFFE2E8F0);
 const _surface = Colors.white;
 
 typedef _Json = Map<String, dynamic>;
+
+class _HashtagLinks extends StatelessWidget {
+  const _HashtagLinks({required this.tags});
+  final List tags;
+  @override
+  Widget build(BuildContext context) => Wrap(
+    spacing: 8,
+    children: [
+      for (final raw in tags)
+        if (raw.toString().replaceAll('#', '').trim().isNotEmpty)
+          InkWell(
+            onTap: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
+              builder: (_) => Scaffold(body: SafeArea(child: ExplorePage(
+                showBack: true, initialTag: raw.toString().replaceAll('#', '').trim(),
+              ))),
+            )),
+            child: Text('#${raw.toString().replaceAll('#', '').trim()}',
+              style: const TextStyle(color: labBlue, fontSize: 14)),
+          ),
+    ],
+  );
+}
 
 String? _devicePushToken;
 String? _webPushKey;
@@ -923,7 +948,7 @@ class _PostCard extends StatelessWidget {
     final name = _string(author['fullName'], 'Kullanıcı');
     final text = _string(post['content']);
     final imageUrl = _string(post['imageUrl'], '');
-    final tags = (post['tags'] as List?)?.map((e) => '#$e').join(' ') ?? '';
+    final tags = post['tags'] as List? ?? const [];
     final likes = likeCount ?? (post['likes'] as List?)?.length ?? 0;
     final comments = (post['comments'] as List?)?.length ?? 0;
     return Card(
@@ -1009,11 +1034,10 @@ class _PostCard extends StatelessWidget {
                 _PostImages(post: post),
               ],
               _PostAttachments(attachments: post['attachments']),
-              const SizedBox(height: 8),
-              Text(
-                tags.isEmpty ? '#Karina' : tags,
-                style: const TextStyle(color: _blue, fontSize: 13),
-              ),
+              if (tags.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                _HashtagLinks(tags: tags),
+              ],
               const Divider(height: 20),
               Row(
                 children: [
@@ -1112,7 +1136,8 @@ class _PostAttachments extends StatelessWidget {
 }
 
 class ExplorePage extends StatefulWidget {
-  const ExplorePage({super.key, this.onOpenCareer, this.showBack = false});
+  const ExplorePage({super.key, this.onOpenCareer, this.showBack = false, this.initialTag});
+  final String? initialTag;
   final bool showBack;
   final VoidCallback? onOpenCareer;
   @override
@@ -1121,6 +1146,8 @@ class ExplorePage extends StatefulWidget {
 
 class _ExplorePageState extends State<ExplorePage> {
   final _search = TextEditingController();
+  Timer? _searchTimer;
+  String? _tag;
   String _topic = '';
   late Future<List<_Json>> _future;
   static const topics = [
@@ -1135,12 +1162,26 @@ class _ExplorePageState extends State<ExplorePage> {
   @override
   void initState() {
     super.initState();
+    _tag = widget.initialTag;
+    if (_tag != null) _search.text = '#${_tag!}';
     _future = _load();
   }
 
-  Future<List<_Json>> _load() => _visibleRecords(
-    '/api/feed/explore?search=${Uri.encodeQueryComponent(_search.text)}',
-  );
+  Future<List<_Json>> _load() async {
+    final query = _search.text.trim();
+    final content = _visibleRecords(_tag == null
+        ? '/api/feed/explore?search=${Uri.encodeQueryComponent(query)}'
+        : '/api/feed/explore?tag=${Uri.encodeQueryComponent(_tag!)}');
+    Future<List<_Json>> people() async {
+      if (query.isEmpty || _tag != null) return [];
+      final token = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (token == null) return [];
+      final users = await KariyerApi.searchUsers(idToken: token, query: query);
+      return users.map((user) => <String, dynamic>{'type': 'user', 'item': user}).toList();
+    }
+    final results = await Future.wait([content, people()]);
+    return [...results[1], ...results[0]];
+  }
   void _filter(String value) {
     setState(() {
       _topic = value == 'Tümü' ? '' : value;
@@ -1150,6 +1191,7 @@ class _ExplorePageState extends State<ExplorePage> {
 
   @override
   void dispose() {
+    _searchTimer?.cancel();
     _search.dispose();
     super.dispose();
   }
@@ -1167,6 +1209,13 @@ class _ExplorePageState extends State<ExplorePage> {
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: TextField(
             controller: _search,
+            onChanged: (_) {
+              _tag = null;
+              _searchTimer?.cancel();
+              _searchTimer = Timer(const Duration(milliseconds: 350), () {
+                if (mounted) setState(() => _future = _load());
+              });
+            },
             onSubmitted: (_) => setState(() {
               _future = _load();
             }),
@@ -1190,6 +1239,7 @@ class _ExplorePageState extends State<ExplorePage> {
             children: [
               for (final topic in const [
                 'Tümü',
+                'Kişiler',
                 'Projeler',
                 'İpuçları',
                 'Açık Kaynak',
@@ -1225,6 +1275,9 @@ class _ExplorePageState extends State<ExplorePage> {
               final items = (snapshot.data ?? const <_Json>[]).where((entry) {
                 final data = _asMap(entry['item']);
                 final post = entry['type'] == 'post';
+                final person = entry['type'] == 'user';
+                if (_topic == 'Kişiler') return person;
+                if (person) return _topic.isEmpty;
                 if (_topic == 'Projeler') return !post;
                 if (_topic == 'İpuçları') return post;
                 if (_topic == 'Açık Kaynak')
@@ -1411,6 +1464,7 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
           builder: (_) => ChatPage(
             conversationId: _string(conversation['_id']),
             name: _string(other['fullName'], 'Kullanıcı'),
+            userId: _string(other['_id']),
           ),
         ),
       );
@@ -1701,7 +1755,9 @@ class _ProjectsPageState extends State<ProjectsPage> {
                 for (final project in projects)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 10),
-                    child: _ProjectCard(project: project),
+                    child: _ProjectCard(project: project, onDeleted: () {
+                      if (mounted) setState(() => _future = _visibleRecords('/api/projects'));
+                    }),
                   ),
                 InkWell(
                   borderRadius: BorderRadius.circular(14),
@@ -2311,12 +2367,7 @@ class _PostDetailPageState extends State<PostDetailPage> {
                       Wrap(
                         spacing: 8,
                         children: [
-                          for (final tag
-                              in (widget.post['tags'] as List?) ?? const [])
-                            Text(
-                              '#' + tag.toString(),
-                              style: const TextStyle(color: labMuted),
-                            ),
+                          _HashtagLinks(tags: (widget.post['tags'] as List?) ?? const []),
                         ],
                       ),
                       const Divider(),
@@ -2514,6 +2565,7 @@ class _MessagesPageState extends State<MessagesPage> with WidgetsBindingObserver
           builder: (_) => ChatPage(
             conversationId: _string(conversation['_id']),
             name: _string(other['fullName'], 'Kullanıcı'),
+            userId: _string(other['_id']),
           ),
         ),
       );
@@ -2653,6 +2705,7 @@ class _MessagesPageState extends State<MessagesPage> with WidgetsBindingObserver
                         builder: (_) => ChatPage(
                           conversationId: _string(c['_id']),
                           name: name,
+                          userId: _string(_asMap(c['otherUser'])['_id']),
                         ),
                       ),
                     );
@@ -2851,11 +2904,74 @@ class _NewConversationDialogState extends State<_NewConversationDialog> {
 }
 
 class ChatPage extends StatefulWidget {
-  const ChatPage({super.key, required this.conversationId, required this.name});
+  const ChatPage({super.key, required this.conversationId, required this.name, this.userId});
   final String conversationId;
   final String name;
+  final String? userId;
   @override
   State<ChatPage> createState() => _ChatPageState();
+}
+
+class _ChatMedia extends StatefulWidget {
+  const _ChatMedia({required this.conversationId, required this.messageId, required this.kind});
+  final String conversationId, messageId, kind;
+  @override
+  State<_ChatMedia> createState() => _ChatMediaState();
+}
+
+class _ChatMediaState extends State<_ChatMedia> {
+  late final Future<Uint8List> _bytes = _load();
+  final _player = AudioPlayer();
+  StreamSubscription<PlayerState>? _state;
+  bool _playing = false;
+  Future<Uint8List> _load() async => KariyerApi.chatMedia(
+    idToken: await _sessionToken(), conversationId: widget.conversationId, messageId: widget.messageId,
+  );
+  @override
+  void initState() {
+    super.initState();
+    _state = _player.onPlayerStateChanged.listen((s) {
+      if (mounted) setState(() => _playing = s == PlayerState.playing);
+    });
+  }
+  @override
+  void dispose() {
+    _state?.cancel();
+    _player.dispose();
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Uint8List>(
+    future: _bytes,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return const Text('Dosya açılamadı.');
+      if (!snapshot.hasData) return const SizedBox(width: 32, height: 32, child: CircularProgressIndicator());
+      final bytes = snapshot.data!;
+      if (widget.kind == 'image') {
+        return InkWell(
+          onTap: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(
+            builder: (_) => Scaffold(backgroundColor: Colors.black,
+              appBar: AppBar(title: const Text('Fotoğraf')),
+              body: Center(child: InteractiveViewer(child: Image.memory(bytes)))),
+          )),
+          child: ClipRRect(borderRadius: BorderRadius.circular(9),
+            child: Image.memory(bytes, width: 220, fit: BoxFit.contain)),
+        );
+      }
+      return TextButton.icon(
+        icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
+        label: const Text('Sesli mesaj'),
+        onPressed: () async {
+          try {
+            if (_playing) { await _player.pause(); }
+            else { await _player.play(BytesSource(bytes, mimeType: 'audio/wav')); }
+          } catch (_) {
+            if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ses oynatılamadı.')));
+          }
+        },
+      );
+    },
+  );
 }
 
 class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
@@ -2864,10 +2980,126 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   Timer? _timer;
   bool _sending = false, _refreshing = false;
   String _signature = '';
+  String? _otherUserId;
+  final _recorder = AudioRecorder();
+  bool _recording = false;
+  bool _mediaBusy = false;
+  StreamSubscription<Uint8List>? _audioSubscription;
+  BytesBuilder? _audioBytes;
+  Timer? _recordLimit;
+
+  Future<void> _openChatProfile() async {
+    var id = _otherUserId ?? '';
+    if (id.isEmpty) {
+      try {
+        final conversations = await KariyerApi.conversations(idToken: await _sessionToken());
+        for (final c in conversations) {
+          if (_string(c['_id']) == widget.conversationId) {
+            id = _string(_asMap(c['otherUser'])['_id']);
+            break;
+          }
+        }
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    if (id.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Profil açılamadı. Yeniden dene.')));
+      return;
+    }
+    _otherUserId = id;
+    _openPerson(context, {'_id': id});
+  }
+
+  Future<void> _sendMedia(Uint8List bytes, String name, String mime) async {
+    if (_mediaBusy) return;
+    if (bytes.isEmpty || bytes.length > 10 * 1024 * 1024) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dosya en fazla 10 MB olabilir.')));
+      return;
+    }
+    setState(() => _mediaBusy = true);
+    try {
+      await KariyerApi.sendChatMedia(idToken: await _sessionToken(),
+        conversationId: widget.conversationId, bytes: bytes, filename: name, mimeType: mime);
+      if (mounted) setState(() => _messages = _loadMessages());
+    } catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(error is KariyerApiException ? error.message : 'Dosya gönderilemedi.'),
+      ));
+    } finally {
+      if (mounted) setState(() => _mediaBusy = false);
+    }
+  }
+
+  Future<void> _pickChatPhoto() async {
+    try {
+      final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1920, imageQuality: 85);
+      if (file == null || !mounted) return;
+      final ext = file.name.toLowerCase().split('.').last;
+      final mime = file.mimeType ?? (ext == 'png' ? 'image/png' : ext == 'webp' ? 'image/webp' : 'image/jpeg');
+      final bytes = await file.readAsBytes();
+      if (mounted) await _sendMedia(bytes, file.name, mime);
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Fotoğraf seçilemedi.')));
+    }
+  }
+
+  Future<void> _startRecording() async {
+    if (_recording || _mediaBusy) return;
+    setState(() => _mediaBusy = true);
+    try {
+      if (!await _recorder.hasPermission()) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mikrofon izni gerekiyor.')));
+        return;
+      }
+      final stream = await _recorder.startStream(const RecordConfig(
+        encoder: AudioEncoder.pcm16bits, sampleRate: 16000, numChannels: 1,
+      ));
+      _audioBytes = BytesBuilder(copy: false);
+      _audioSubscription = stream.listen((chunk) => _audioBytes?.add(chunk));
+      if (!mounted) { await _recorder.stop(); return; }
+      setState(() => _recording = true);
+      _recordLimit = Timer(const Duration(seconds: 60), () { _finishRecording(send: true); });
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ses kaydı başlatılamadı.')));
+    } finally {
+      if (mounted) setState(() => _mediaBusy = false);
+    }
+  }
+
+  Future<void> _finishRecording({required bool send}) async {
+    if (!_recording) return;
+    _recordLimit?.cancel();
+    setState(() { _recording = false; _mediaBusy = true; });
+    try {
+      await _recorder.stop();
+      await _audioSubscription?.cancel();
+      final pcm = _audioBytes?.takeBytes() ?? Uint8List(0);
+      if (send && pcm.isNotEmpty && mounted) {
+        final wav = Uint8List(44 + pcm.length);
+        final header = ByteData.sublistView(wav);
+        void label(int offset, String s) { wav.setRange(offset, offset + s.length, ascii.encode(s)); }
+        label(0, 'RIFF'); header.setUint32(4, 36 + pcm.length, Endian.little);
+        label(8, 'WAVE'); label(12, 'fmt '); header.setUint32(16, 16, Endian.little);
+        header.setUint16(20, 1, Endian.little); header.setUint16(22, 1, Endian.little);
+        header.setUint32(24, 16000, Endian.little); header.setUint32(28, 32000, Endian.little);
+        header.setUint16(32, 2, Endian.little); header.setUint16(34, 16, Endian.little);
+        label(36, 'data'); header.setUint32(40, pcm.length, Endian.little);
+        wav.setRange(44, wav.length, pcm);
+        setState(() => _mediaBusy = false);
+        await _sendMedia(wav, 'ses.wav', 'audio/wav');
+      }
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Ses kaydı gönderilemedi.')));
+    } finally {
+      _audioBytes = null;
+      if (mounted) setState(() => _mediaBusy = false);
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _otherUserId = widget.userId;
     _messages = _loadMessages();
     WidgetsBinding.instance.addObserver(this);
     _startPolling();
@@ -2904,6 +3136,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       idToken: token,
       conversationId: widget.conversationId,
     );
+    for (final m in messages) {
+      if (m['isMine'] != true) {
+        final id = _string(_asMap(m['sender'])['_id']);
+        if (id.isNotEmpty) _otherUserId = id;
+      }
+    }
     _signature = messages.map((m) => '${_string(m['_id'])}:${_string(m['deletedAt'])}').join(',');
     if (messages.any((m) => m['isMine'] != true && m['readAt'] == null)) {
       try {
@@ -3000,6 +3238,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _recordLimit?.cancel();
+    _audioSubscription?.cancel();
+    _recorder.dispose();
     _timer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
@@ -3008,7 +3249,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.name)),
+    appBar: AppBar(title: TextButton(
+      onPressed: _openChatProfile,
+      child: Text(widget.name, overflow: TextOverflow.ellipsis),
+    )),
     body: Column(
       children: [
         Expanded(
@@ -3061,7 +3305,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                     : const Color(0xFFD9DDE3),
                                 borderRadius: BorderRadius.circular(13),
                               ),
-                              child: Text(
+                              child: message['deletedAt'] == null && _asMap(message['media']).isNotEmpty
+                                ? _ChatMedia(conversationId: widget.conversationId, messageId: _string(message['_id']),
+                                    kind: _string(_asMap(message['media'])['kind']))
+                                : Text(
                                 message['deletedAt'] != null ? 'Bu mesaj silindi.' : _string(message['text']),
                                 style: TextStyle(
                                   color: message['isMine'] == true
@@ -3095,6 +3342,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [
+                if (_recording) ...[
+                  IconButton(tooltip: 'Kaydı iptal et', onPressed: () => _finishRecording(send: false), icon: const Icon(Icons.close)),
+                  const Expanded(child: Text('Ses kaydediliyor…')),
+                  IconButton(tooltip: 'Kaydı gönder', onPressed: () => _finishRecording(send: true), icon: const Icon(Icons.stop_circle, color: Colors.red)),
+                ] else ...[
+                IconButton(tooltip: 'Fotoğraf gönder', onPressed: _mediaBusy ? null : _pickChatPhoto, icon: const Icon(Icons.image_outlined)),
                 Expanded(
                   child: TextField(
                     controller: _controller,
@@ -3107,6 +3360,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   onTap: _sending ? null : _sendMessage,
                   tooltip: 'Gönder',
                 ),
+                IconButton(tooltip: 'Ses kaydı başlat', onPressed: _mediaBusy ? null : _startRecording, icon: const Icon(Icons.mic_none)),
+                ],
               ],
             ),
           ),
