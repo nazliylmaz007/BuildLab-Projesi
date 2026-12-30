@@ -1,4 +1,4 @@
-# Kodetrix Kariyer İçeriği ve Kod Etkinliği API
+# Karina Kariyer ve Yazılım Ağı
 
 Node.js, Express ve Mongoose ile hazırlanmış; kariyer alanlarını ve bu alanlara bağlı kod etkinliklerini sunan REST API.
 

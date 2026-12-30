@@ -168,7 +168,7 @@ function requireFirebaseUser(req, res, next) {
             firebaseUid: claims.sub,
             email: `firebase-${claims.sub}@users.buildlab.invalid`,
             username: `${emailPart}_${claims.sub.slice(-6)}`,
-            fullName: claims.name || claims.email || "BuildLab kullanıcısı",
+            fullName: claims.name || claims.email || "Karina kullanıcısı",
             avatarUrl: claims.picture || "",
             password: crypto.randomBytes(32).toString("hex"),
           });
@@ -177,7 +177,7 @@ function requireFirebaseUser(req, res, next) {
           await user.save();
         }
 
-        req.buildlabUser = user;
+        req.karinaUser = user;
         req.firebaseClaims = claims;
         return next();
       } catch (dbError) {
@@ -301,7 +301,7 @@ app.get("/api/projects/:id/detail", async (req, res, next) => {
 app.post("/api/projects/:id/like", requireFirebaseUser, async (req, res, next) => {
   if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Proje bulunamadı." });
   try {
-    const id = req.buildlabUser._id;
+    const id = req.karinaUser._id;
     const project = await Project.findOneAndUpdate(
       { _id: req.params.id }, [{ $set: { likes: { $cond: [
         { $in: [id, { $ifNull: ["$likes", []] }] },
@@ -319,7 +319,7 @@ app.post("/api/projects/:id/comments", requireFirebaseUser, async (req, res, nex
     return res.status(400).json({ message: "Geçerli bir yorum gir." });
   try {
     const project = await Project.findByIdAndUpdate(req.params.id,
-      { $push: { comments: { user: req.buildlabUser._id, text, createdAt: new Date() } } }, { new: true })
+      { $push: { comments: { user: req.karinaUser._id, text, createdAt: new Date() } } }, { new: true })
       .populate("comments.user", "fullName username avatarUrl");
     if (!project) return res.status(404).json({ message: "Proje bulunamadı." });
     return res.json(project.comments[project.comments.length - 1]);
@@ -328,7 +328,7 @@ app.post("/api/projects/:id/comments", requireFirebaseUser, async (req, res, nex
 
 app.get("/api/projects", optionalFirebaseUser, async (req, res, next) => {
   try {
-    const query = { owner: { $nin: await hiddenUsers(req.buildlabUser) } };
+    const query = { owner: { $nin: await hiddenUsers(req.karinaUser) } };
     if (["project", "lab"].includes(req.query.type)) query.type = req.query.type;
     if (typeof req.query.tech === "string" && req.query.tech.trim()) {
       query.techStack = { $regex: escapeRegex(req.query.tech.trim()), $options: "i" };
@@ -375,7 +375,7 @@ app.post("/api/projects", requireFirebaseUser, async (req, res, next) => {
       }
     }
     const project = await Project.create({
-      owner: req.buildlabUser._id,
+      owner: req.karinaUser._id,
       title: title.slice(0, 100),
       description: description.slice(0, 2000),
       techStack,
@@ -393,7 +393,7 @@ app.post("/api/projects", requireFirebaseUser, async (req, res, next) => {
 
 app.get("/api/posts", optionalFirebaseUser, async (req, res, next) => {
   try {
-    const query = { ...visiblePosts(req.buildlabUser), author: { $nin: await hiddenUsers(req.buildlabUser) } };
+    const query = { ...visiblePosts(req.karinaUser), author: { $nin: await hiddenUsers(req.karinaUser) } };
     if (typeof req.query.tag === "string" && req.query.tag.trim()) {
       query.tags = { $regex: escapeRegex(req.query.tag.trim()), $options: "i" };
     }
@@ -402,8 +402,8 @@ app.get("/api/posts", optionalFirebaseUser, async (req, res, next) => {
       .populate("author", "fullName username role avatarUrl")
       .populate("comments.user", "fullName username")
       .lean();
-    res.json(posts.map(post => ({ ...post, isOwner: Boolean(req.buildlabUser && post.author?._id?.equals(req.buildlabUser._id)), isLiked: Boolean(req.buildlabUser &&
-      (post.likes || []).some(id => id.equals(req.buildlabUser._id))) })));
+    res.json(posts.map(post => ({ ...post, isOwner: Boolean(req.karinaUser && post.author?._id?.equals(req.karinaUser._id)), isLiked: Boolean(req.karinaUser &&
+      (post.likes || []).some(id => id.equals(req.karinaUser._id))) })));
   } catch (error) {
     next(error);
   }
@@ -411,14 +411,14 @@ app.get("/api/posts", optionalFirebaseUser, async (req, res, next) => {
 
 app.get("/api/users/me/posts", requireFirebaseUser, async (req, res, next) => {
   try {
-    const posts = await Post.find({ author: req.buildlabUser._id })
+    const posts = await Post.find({ author: req.karinaUser._id })
       .sort({ createdAt: -1 })
       .populate("author", "fullName username role avatarUrl")
       .populate("comments.user", "fullName username")
       .lean();
     return res.json(posts.map((post) => ({
       ...post, isOwner: true,
-      isLiked: (post.likes || []).some((userId) => userId.equals(req.buildlabUser._id)),
+      isLiked: (post.likes || []).some((userId) => userId.equals(req.karinaUser._id)),
     })));
   } catch (error) {
     return next(error);
@@ -427,13 +427,13 @@ app.get("/api/users/me/posts", requireFirebaseUser, async (req, res, next) => {
 
 app.patch("/api/notifications/read", requireFirebaseUser, async (req, res, next) => {
   try {
-    await Notification.updateMany({ recipient: req.buildlabUser._id, readAt: null }, { $set: { readAt: new Date() } });
+    await Notification.updateMany({ recipient: req.karinaUser._id, readAt: null }, { $set: { readAt: new Date() } });
     return res.json({ updated: true });
   } catch (error) { return next(error); }
 });
 app.get("/api/notifications", requireFirebaseUser, async (req, res, next) => {
   try {
-    const notifications = await Notification.find({ recipient: req.buildlabUser._id })
+    const notifications = await Notification.find({ recipient: req.karinaUser._id })
       .sort({ createdAt: -1 })
       .limit(50)
       .populate("actor", "fullName username avatarUrl")
@@ -447,13 +447,13 @@ app.get("/api/notifications", requireFirebaseUser, async (req, res, next) => {
 
 app.get("/api/conversations", requireFirebaseUser, async (req, res, next) => {
   try {
-    const conversations = await Conversation.find({ participants: req.buildlabUser._id })
+    const conversations = await Conversation.find({ participants: req.karinaUser._id })
       .sort({ lastMessageAt: -1 })
       .populate("participants", "fullName username avatarUrl role")
       .lean();
     return res.json(conversations.map((conversation) => ({
       ...conversation,
-      otherUser: conversation.participants.find((person) => !person._id.equals(req.buildlabUser._id)),
+      otherUser: conversation.participants.find((person) => !person._id.equals(req.karinaUser._id)),
     })));
   } catch (error) {
     return next(error);
@@ -463,19 +463,19 @@ app.get("/api/conversations", requireFirebaseUser, async (req, res, next) => {
 app.post("/api/conversations", requireFirebaseUser, async (req, res, next) => {
   try {
     const recipientId = String(req.body.userId || "");
-    if (!mongoose.isValidObjectId(recipientId) || recipientId === req.buildlabUser._id.toString()) {
+    if (!mongoose.isValidObjectId(recipientId) || recipientId === req.karinaUser._id.toString()) {
       return res.status(400).json({ message: "Mesaj göndermek için geçerli başka bir kullanıcı seç." });
     }
     const recipient = await User.findById(recipientId).select("_id");
     if (!recipient) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
-    if (await blockedBetween(req.buildlabUser._id, recipient._id))
+    if (await blockedBetween(req.karinaUser._id, recipient._id))
       return res.status(403).json({ message: "Bu kullanıcıya mesaj gönderilemiyor." });
-    let conversation = await Conversation.findOne({ participants: { $all: [req.buildlabUser._id, recipient._id], $size: 2 } });
-    if (!conversation) conversation = await Conversation.create({ participants: [req.buildlabUser._id, recipient._id] });
+    let conversation = await Conversation.findOne({ participants: { $all: [req.karinaUser._id, recipient._id], $size: 2 } });
+    if (!conversation) conversation = await Conversation.create({ participants: [req.karinaUser._id, recipient._id] });
     await conversation.populate("participants", "fullName username avatarUrl role");
     return res.status(200).json({
       ...conversation.toObject(),
-      otherUser: conversation.participants.find((person) => !person._id.equals(req.buildlabUser._id)),
+      otherUser: conversation.participants.find((person) => !person._id.equals(req.karinaUser._id)),
     });
   } catch (error) {
     return next(error);
@@ -485,14 +485,14 @@ app.post("/api/conversations", requireFirebaseUser, async (req, res, next) => {
 app.get("/api/conversations/:id/messages", requireFirebaseUser, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Sohbet bulunamadı." });
-    const conversation = await Conversation.findOne({ _id: req.params.id, participants: req.buildlabUser._id });
+    const conversation = await Conversation.findOne({ _id: req.params.id, participants: req.karinaUser._id });
     if (!conversation) return res.status(404).json({ message: "Sohbet bulunamadı." });
     const messages = await Message.find({ conversation: conversation._id })
       .sort({ createdAt: 1 })
       .limit(200)
       .populate("sender", "fullName username avatarUrl")
       .lean();
-    return res.json(messages.map((message) => ({ ...message, isMine: message.sender._id.equals(req.buildlabUser._id) })));
+    return res.json(messages.map((message) => ({ ...message, isMine: message.sender._id.equals(req.karinaUser._id) })));
   } catch (error) {
     return next(error);
   }
@@ -503,16 +503,16 @@ app.post("/api/conversations/:id/messages", requireFirebaseUser, async (req, res
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Sohbet bulunamadı." });
     const text = typeof req.body.text === "string" ? req.body.text.trim() : "";
     if (!text || text.length > 2000) return res.status(400).json({ message: "Mesaj 1-2000 karakter olmalı." });
-    const conversation = await Conversation.findOne({ _id: req.params.id, participants: req.buildlabUser._id });
+    const conversation = await Conversation.findOne({ _id: req.params.id, participants: req.karinaUser._id });
     if (!conversation) return res.status(404).json({ message: "Sohbet bulunamadı." });
-    const recipient = conversation.participants.find((person) => !person.equals(req.buildlabUser._id));
-    if (recipient && await blockedBetween(req.buildlabUser._id, recipient))
+    const recipient = conversation.participants.find((person) => !person.equals(req.karinaUser._id));
+    if (recipient && await blockedBetween(req.karinaUser._id, recipient))
       return res.status(403).json({ message: "Bu kullanıcıya mesaj gönderilemiyor." });
-    const message = await Message.create({ conversation: conversation._id, sender: req.buildlabUser._id, text });
+    const message = await Message.create({ conversation: conversation._id, sender: req.karinaUser._id, text });
     conversation.lastMessage = text;
     conversation.lastMessageAt = message.createdAt;
     await conversation.save();
-    await Notification.create({ recipient, actor: req.buildlabUser._id, type: "message", message: text });
+    await Notification.create({ recipient, actor: req.karinaUser._id, type: "message", message: text });
     await message.populate("sender", "fullName username avatarUrl");
     return res.status(201).json({ ...message.toObject(), isMine: true });
   } catch (error) {
@@ -551,7 +551,7 @@ app.post("/api/posts", requireFirebaseUser, postUpload.fields([
     const documentIds = await Promise.all(documents.map(storePostUpload));
     const publicBaseUrl = `${req.protocol}://${req.get("host")}`;
     const post = await Post.create({
-      author: req.buildlabUser._id,
+      author: req.karinaUser._id,
       content,
       ...options,
       tags: options.tags.length ? options.tags : tags,
@@ -578,10 +578,10 @@ app.post("/api/posts/:id/like", requireFirebaseUser, async (req, res, next) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(404).json({ message: "Gönderi bulunamadı." });
     }
-    const post = await accessiblePost(req.params.id, req.buildlabUser);
+    const post = await accessiblePost(req.params.id, req.karinaUser);
     if (!post) return res.status(404).json({ message: "Gönderi bulunamadı." });
 
-    const userId = req.buildlabUser._id;
+    const userId = req.karinaUser._id;
     const index = post.likes.findIndex((likeId) => likeId.equals(userId));
     const liked = index < 0;
     if (liked) {
@@ -614,7 +614,7 @@ app.post("/api/posts/:id/comments", requireFirebaseUser, async (req, res, next) 
     if (!text || text.length > 1000) {
       return res.status(400).json({ message: "Yorum 1-1000 karakter olmalı." });
     }
-    const post = await accessiblePost(req.params.id, req.buildlabUser);
+    const post = await accessiblePost(req.params.id, req.karinaUser);
     if (!post) return res.status(404).json({ message: "Gönderi bulunamadı." });
     if (post.commentsEnabled === false) return res.status(403).json({ message: "Bu gönderide yorumlar kapalı." });
     const parentId = req.body.parentId || null;
@@ -622,12 +622,12 @@ app.post("/api/posts/:id/comments", requireFirebaseUser, async (req, res, next) 
         post.comments.id(parentId).parentId)) {
       return res.status(400).json({ message: "Yanıtlanacak yorum bulunamadı." });
     }
-    post.comments.push({ user: req.buildlabUser._id, text, parentId });
+    post.comments.push({ user: req.karinaUser._id, text, parentId });
     await post.save();
     await post.populate("comments.user", "fullName username");
     const recipient = parentId ? post.comments.id(parentId).user._id : post.author;
-    if (!recipient.equals(req.buildlabUser._id)) {
-      await Notification.create({ recipient, actor: req.buildlabUser._id, type: "comment", post: post._id });
+    if (!recipient.equals(req.karinaUser._id)) {
+      await Notification.create({ recipient, actor: req.karinaUser._id, type: "comment", post: post._id });
     }
     return res.status(201).json(post.comments[post.comments.length - 1]);
   } catch (error) {
@@ -637,37 +637,37 @@ app.post("/api/posts/:id/comments", requireFirebaseUser, async (req, res, next) 
 
 app.get("/api/posts/:id/detail", requireFirebaseUser, async (req, res, next) => {
   try {
-    const post = await accessiblePost(req.params.id, req.buildlabUser);
+    const post = await accessiblePost(req.params.id, req.karinaUser);
     if (!post) return res.status(404).json({ message: "Gönderi bulunamadı." });
     await post.populate([{ path: "author", select: "fullName username role avatarUrl" },
       { path: "comments.user", select: "fullName username avatarUrl" }]);
     const data = post.toObject();
     data.comments = data.comments.map(comment => ({ ...comment,
-      isLiked: (comment.likes || []).some(id => id.equals(req.buildlabUser._id)) }));
-    return res.json({ ...data, isLiked: post.likes.some(id => id.equals(req.buildlabUser._id)) });
+      isLiked: (comment.likes || []).some(id => id.equals(req.karinaUser._id)) }));
+    return res.json({ ...data, isLiked: post.likes.some(id => id.equals(req.karinaUser._id)) });
   } catch (error) { return next(error); }
 });
 
 app.get("/api/posts/:id/likers", requireFirebaseUser, async (req, res, next) => {
   try {
-    const post = await accessiblePost(req.params.id, req.buildlabUser);
+    const post = await accessiblePost(req.params.id, req.karinaUser);
     if (!post) return res.status(404).json({ message: "Gönderi bulunamadı." });
-    const hidden = await hiddenUsers(req.buildlabUser);
+    const hidden = await hiddenUsers(req.karinaUser);
     const users = await User.find({ _id: { $in: post.likes, $nin: hidden } })
       .select("fullName username role avatarUrl followers following").lean();
-    return res.json(users.map(user => ({ ...user, followed: (req.buildlabUser.following || [])
-      .some(id => id.equals(user._id)), isSelf: user._id.equals(req.buildlabUser._id) })));
+    return res.json(users.map(user => ({ ...user, followed: (req.karinaUser.following || [])
+      .some(id => id.equals(user._id)), isSelf: user._id.equals(req.karinaUser._id) })));
   } catch (error) { return next(error); }
 });
 
 app.post("/api/posts/:id/comments/:commentId/like", requireFirebaseUser, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.commentId)) return res.status(404).json({ message: "Yorum bulunamadı." });
-    const post = await accessiblePost(req.params.id, req.buildlabUser);
+    const post = await accessiblePost(req.params.id, req.karinaUser);
     const comment = post?.comments.id(req.params.commentId);
     if (!comment) return res.status(404).json({ message: "Yorum bulunamadı." });
-    const index = comment.likes.findIndex(id => id.equals(req.buildlabUser._id));
-    if (index < 0) comment.likes.push(req.buildlabUser._id); else comment.likes.splice(index, 1);
+    const index = comment.likes.findIndex(id => id.equals(req.karinaUser._id));
+    if (index < 0) comment.likes.push(req.karinaUser._id); else comment.likes.splice(index, 1);
     await post.save();
     return res.json({ liked: index < 0, likesCount: comment.likes.length });
   } catch (error) { return next(error); }
@@ -675,7 +675,7 @@ app.post("/api/posts/:id/comments/:commentId/like", requireFirebaseUser, async (
 
 app.get("/api/users/me/drafts", requireFirebaseUser, async (req, res, next) => {
   try {
-    return res.json(await Post.find({ author: req.buildlabUser._id, status: "draft" }).sort({ updatedAt: -1 }).lean());
+    return res.json(await Post.find({ author: req.karinaUser._id, status: "draft" }).sort({ updatedAt: -1 }).lean());
   } catch (error) { return next(error); }
 });
 
@@ -685,7 +685,7 @@ app.patch("/api/posts/:id", requireFirebaseUser, postUpload.fields([
 ]), async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Gönderi bulunamadı." });
-    const post = await Post.findOne({ _id: req.params.id, author: req.buildlabUser._id });
+    const post = await Post.findOne({ _id: req.params.id, author: req.karinaUser._id });
     if (!post) return res.status(404).json({ message: "Gönderi bulunamadı." });
     const content = typeof req.body.content === "string" ? req.body.content.trim() : post.content;
     const options = postOptions(req.body);
@@ -725,7 +725,7 @@ app.patch("/api/posts/:id", requireFirebaseUser, postUpload.fields([
 app.delete("/api/posts/:id", requireFirebaseUser, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Gönderi bulunamadı." });
-    const post = await Post.findOneAndDelete({ _id: req.params.id, author: req.buildlabUser._id });
+    const post = await Post.findOneAndDelete({ _id: req.params.id, author: req.karinaUser._id });
     if (!post) return res.status(404).json({ message: "Gönderi bulunamadı." });
     await Notification.deleteMany({ post: post._id });
     return res.json({ deleted: true });
@@ -734,8 +734,8 @@ app.delete("/api/posts/:id", requireFirebaseUser, async (req, res, next) => {
 
 app.get("/api/feed/explore", optionalFirebaseUser, async (req, res, next) => {
   try {
-    const hidden = await hiddenUsers(req.buildlabUser);
-    const postQuery = { ...visiblePosts(req.buildlabUser), author: { $nin: hidden } };
+    const hidden = await hiddenUsers(req.karinaUser);
+    const postQuery = { ...visiblePosts(req.karinaUser), author: { $nin: hidden } };
     const projectQuery = { owner: { $nin: hidden } };
     if (typeof req.query.topic === "string" && req.query.topic.trim()) {
       const topic = escapeRegex(req.query.topic.trim());
@@ -761,8 +761,8 @@ app.get("/api/feed/explore", optionalFirebaseUser, async (req, res, next) => {
     ]);
     const items = [
       ...posts.map((item) => ({ type: "post", createdAt: item.createdAt, item: {
-        ...item, isOwner: Boolean(req.buildlabUser && item.author?._id?.equals(req.buildlabUser._id)),
-        isLiked: Boolean(req.buildlabUser && (item.likes || []).some(id => id.equals(req.buildlabUser._id))),
+        ...item, isOwner: Boolean(req.karinaUser && item.author?._id?.equals(req.karinaUser._id)),
+        isLiked: Boolean(req.karinaUser && (item.likes || []).some(id => id.equals(req.karinaUser._id))),
       } })),
       ...projects.map((item) => ({ type: item.type || "project", createdAt: item.createdAt, item })),
     ].sort((left, right) => (right.item.likes?.length || 0) - (left.item.likes?.length || 0));
@@ -774,7 +774,7 @@ app.get("/api/feed/explore", optionalFirebaseUser, async (req, res, next) => {
 
 app.get("/api/users", requireFirebaseUser, async (req, res, next) => {
   try {
-    const query = { _id: { $nin: [req.buildlabUser._id, ...await hiddenUsers(req.buildlabUser)] } };
+    const query = { _id: { $nin: [req.karinaUser._id, ...await hiddenUsers(req.karinaUser)] } };
     if (typeof req.query.skill === "string" && req.query.skill.trim()) {
       query.skills = { $regex: escapeRegex(req.query.skill.trim()), $options: "i" };
     }
@@ -798,13 +798,13 @@ app.get("/api/users", requireFirebaseUser, async (req, res, next) => {
 
 app.get("/api/users/me/blocked", requireFirebaseUser, async (req, res, next) => {
   try {
-    const me = await User.findById(req.buildlabUser._id)
+    const me = await User.findById(req.karinaUser._id)
       .populate("blockedUsers", "fullName username role avatarUrl").lean();
     return res.json(me?.blockedUsers || []);
   } catch (error) { return next(error); }
 });
 app.post("/api/users/:id/block", requireFirebaseUser, async (req, res, next) => {
-  const id = req.params.id, me = req.buildlabUser._id;
+  const id = req.params.id, me = req.karinaUser._id;
   if (!mongoose.isValidObjectId(id) || id === me.toString() || typeof req.body?.blocked !== "boolean")
     return res.status(400).json({ message: "Geçerli bir kullanıcı seç." });
   try {
@@ -826,7 +826,7 @@ app.post("/api/reports", requireFirebaseUser, async (req, res, next) => {
   if (!reasons.includes(reason) || (!mongoose.isValidObjectId(userId) && !mongoose.isValidObjectId(postId)))
     return res.status(400).json({ message: "Şikâyet bilgileri geçersiz." });
   try {
-    await Report.create({ reporter: req.buildlabUser._id,
+    await Report.create({ reporter: req.karinaUser._id,
       targetUser: mongoose.isValidObjectId(userId) ? userId : null,
       post: mongoose.isValidObjectId(postId) ? postId : null,
       reason, detail: typeof detail === "string" ? detail.slice(0, 2000) : "" });
@@ -839,7 +839,7 @@ app.delete("/api/users/me", requireFirebaseUser, async (req, res, next) => {
     return res.status(403).json({ message: "Hesabı silmek için yeniden giriş yap." });
   }
   try {
-    const id = req.buildlabUser._id;
+    const id = req.karinaUser._id;
     const posts = await Post.find({ author: id }).select("_id").lean();
     const conversations = await Conversation.find({ participants: id }).select("_id").lean();
     await Promise.all([
@@ -894,12 +894,12 @@ app.patch("/api/users/me/profile", requireFirebaseUser, postUpload.single("image
       updates.avatarUploadId = "";
       updates.avatarCustomized = true;
     }
-    const person = await User.findByIdAndUpdate(req.buildlabUser._id, { $set: updates }, { new: true, runValidators: true })
+    const person = await User.findByIdAndUpdate(req.karinaUser._id, { $set: updates }, { new: true, runValidators: true })
       .select("fullName username role skills bio avatarUrl githubUrl portfolioUrl");
     if (!person) return res.status(404).json({ message: "Hesap bulunamadı." });
-    if (updates.avatarCustomized && req.buildlabUser.avatarUploadId &&
-        req.buildlabUser.avatarUploadId !== newAvatarId) {
-      await postUploadBucket.delete(new mongoose.Types.ObjectId(req.buildlabUser.avatarUploadId)).catch(() => {});
+    if (updates.avatarCustomized && req.karinaUser.avatarUploadId &&
+        req.karinaUser.avatarUploadId !== newAvatarId) {
+      await postUploadBucket.delete(new mongoose.Types.ObjectId(req.karinaUser.avatarUploadId)).catch(() => {});
     }
     return res.json(person);
   } catch (error) {
@@ -911,7 +911,7 @@ app.patch("/api/users/me/profile", requireFirebaseUser, postUpload.single("image
 
 app.get("/api/users/me/social", requireFirebaseUser, async (req, res, next) => {
   try {
-    const person = await User.findById(req.buildlabUser._id)
+    const person = await User.findById(req.karinaUser._id)
       .select("followers following")
       .populate("followers", "fullName username avatarUrl role")
       .populate("following", "fullName username avatarUrl role")
@@ -924,7 +924,7 @@ app.get("/api/users/me/social", requireFirebaseUser, async (req, res, next) => {
 app.get("/api/users/:id", requireFirebaseUser, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
-    if (await blockedBetween(req.buildlabUser._id, req.params.id))
+    if (await blockedBetween(req.karinaUser._id, req.params.id))
       return res.status(403).json({ message: "Bu profile erişilemiyor." });
     const person = await User.findById(req.params.id)
       .select("fullName username role skills bio avatarUrl githubUrl portfolioUrl followers following")
@@ -932,19 +932,19 @@ app.get("/api/users/:id", requireFirebaseUser, async (req, res, next) => {
       .populate("following", "fullName username avatarUrl role")
       .lean();
     if (!person) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
-    const followed = person.followers.some((user) => user._id.equals(req.buildlabUser._id));
-    const posts = await Post.find({ ...visiblePosts(req.buildlabUser), author: person._id }).sort({ createdAt: -1 }).limit(30).populate("author", "fullName username role avatarUrl").populate("comments.user", "fullName username").lean();
+    const followed = person.followers.some((user) => user._id.equals(req.karinaUser._id));
+    const posts = await Post.find({ ...visiblePosts(req.karinaUser), author: person._id }).sort({ createdAt: -1 }).limit(30).populate("author", "fullName username role avatarUrl").populate("comments.user", "fullName username").lean();
     const projects = await Project.find({ owner: person._id }).sort({ createdAt: -1 }).limit(30).lean();
     return res.json({
       ...person,
       projects,
-      isSelf: person._id.equals(req.buildlabUser._id),
+      isSelf: person._id.equals(req.karinaUser._id),
       followed,
       followersCount: person.followers.length,
       posts: posts.map((post) => ({
         ...post,
-        isOwner: person._id.equals(req.buildlabUser._id),
-        isLiked: (post.likes || []).some((userId) => userId.equals(req.buildlabUser._id)),
+        isOwner: person._id.equals(req.karinaUser._id),
+        isLiked: (post.likes || []).some((userId) => userId.equals(req.karinaUser._id)),
       })),
     });
   } catch (error) { return next(error); }
@@ -953,7 +953,7 @@ app.get("/api/users/:id", requireFirebaseUser, async (req, res, next) => {
 app.post("/api/users/:id/follow", requireFirebaseUser, async (req, res, next) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Kullanıcı bulunamadı." });
-    const actorId = req.buildlabUser._id;
+    const actorId = req.karinaUser._id;
     if (await blockedBetween(actorId, req.params.id))
       return res.status(403).json({ message: "Bu kullanıcı takip edilemiyor." });
     if (req.params.id.toLowerCase() === actorId.toString().toLowerCase()) {
