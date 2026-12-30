@@ -13,3 +13,6 @@ coverage/
 *.jks
 *.keystore
 android/key.properties
+
+.git-yedek/
+.firebase/
