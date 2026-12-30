@@ -197,7 +197,7 @@ class LabHeader extends StatelessWidget {
           LabIconBox(icon: Icons.arrow_back, onTap: onBack, tooltip: 'Geri'),
           const SizedBox(width: 12),
         ],
-        if (title == 'Karina' && onBack == null) ...[
+        if ((title == 'Karina' || title == 'Ana Sayfa') && onBack == null) ...[
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: Image.asset('assets/auth/karina_logo.png', width: 34, height: 34),
