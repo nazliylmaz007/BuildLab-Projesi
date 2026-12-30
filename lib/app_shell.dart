@@ -66,6 +66,11 @@ class _AppShellState extends State<AppShell> {
         .showSnackBar(const SnackBar(content: Text('Gönderin paylaşıldı.')));
   }
 
+  void _selectTab(int value) {
+    setState(() => _tab = value);
+    if (value == 5) _profileKey.currentState?.reloadPosts();
+  }
+
   @override
   Widget build(BuildContext context) {
     final accessibilitySeed = switch (_colorBlindMode) {
@@ -110,16 +115,174 @@ class _AppShellState extends State<AppShell> {
     ];
     return Theme(
       data: theme,
-      child: Scaffold(
-        body: SafeArea(
-          child: IndexedStack(index: _tab, children: pages),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final desktop = kIsWeb && constraints.maxWidth >= 900;
+          final showDetails = desktop && constraints.maxWidth >= 1200;
+          final content = IndexedStack(index: _tab, children: pages);
+          return Scaffold(
+            body: SafeArea(
+              child: desktop
+                  ? Row(
+                      children: [
+                        _WebNavigation(selected: _tab, onSelected: _selectTab),
+                        Expanded(
+                          child: Align(
+                            alignment: Alignment.topCenter,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 780),
+                              child: content,
+                            ),
+                          ),
+                        ),
+                        if (showDetails)
+                          _WebCommunityPanel(
+                            onCompose: _compose,
+                            onExplore: () => _selectTab(1),
+                            onCareer: () => _selectTab(3),
+                          ),
+                      ],
+                    )
+                  : content,
+            ),
+            bottomNavigationBar: desktop
+                ? null
+                : _LabNavigation(selected: _tab, onSelected: _selectTab),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _WebNavigation extends StatelessWidget {
+  const _WebNavigation({required this.selected, required this.onSelected});
+  final int selected;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      width: 224,
+      decoration: BoxDecoration(
+        color: colors.surface,
+        border: Border(right: BorderSide(color: colors.outline)),
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 28, 16, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 8, bottom: 28),
+              child: Row(
+                children: [
+                  Icon(Icons.terminal_rounded, color: colors.primary, size: 30),
+                  const SizedBox(width: 10),
+                  Text(
+                    'Karina',
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            for (var i = 0; i < _LabNavigation.labels.length; i++)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 5),
+                child: ListTile(
+                  selected: selected == i,
+                  selectedTileColor: colors.primary.withValues(alpha: .12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  leading: Icon(
+                    _LabNavigation.icons[i],
+                    color: selected == i ? colors.primary : colors.onSurface,
+                  ),
+                  title: Text(
+                    _LabNavigation.labels[i],
+                    style: TextStyle(
+                      fontWeight: selected == i
+                          ? FontWeight.w700
+                          : FontWeight.w500,
+                      color: selected == i ? colors.primary : colors.onSurface,
+                    ),
+                  ),
+                  onTap: () => onSelected(i),
+                ),
+              ),
+          ],
         ),
-        bottomNavigationBar: _LabNavigation(
-          selected: _tab,
-          onSelected: (value) {
-            setState(() => _tab = value);
-            if (value == 5) _profileKey.currentState?.reloadPosts();
-          },
+      ),
+    );
+  }
+}
+
+class _WebCommunityPanel extends StatelessWidget {
+  const _WebCommunityPanel({
+    required this.onCompose,
+    required this.onExplore,
+    required this.onCareer,
+  });
+  final VoidCallback onCompose;
+  final VoidCallback onExplore;
+  final VoidCallback onCareer;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: 270,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(12, 24, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            FilledButton.icon(
+              onPressed: onCompose,
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Gönderi oluştur'),
+            ),
+            const SizedBox(height: 20),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Karina topluluğu',
+                      style: TextStyle(
+                        color: colors.onSurface,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Projeleri keşfet, geliştiricilerle bağlantı kur.',
+                    ),
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: onExplore,
+                      icon: const Icon(Icons.explore_outlined),
+                      label: const Text('Keşfet'),
+                    ),
+                    TextButton.icon(
+                      onPressed: onCareer,
+                      icon: const Icon(Icons.work_outline),
+                      label: const Text('Kariyer alanları'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );
