@@ -14,6 +14,8 @@ const Post = require("./models/Post");
 const Notification = require("./models/Notification");
 const Conversation = require("./models/Conversation");
 const Message = require("./models/Message");
+const PushToken = require("./models/PushToken");
+const { sendMessagePush } = require("./services/messagePush");
 const Project = require("./models/Project");
 const User = require("./models/User");
 const Report = require("./models/Report");
@@ -431,6 +433,20 @@ app.patch("/api/notifications/read", requireFirebaseUser, async (req, res, next)
     return res.json({ updated: true });
   } catch (error) { return next(error); }
 });
+app.post("/api/push-tokens", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const token = typeof req.body.token === 'string' ? req.body.token : '';
+    if (token.length < 20 || token.length > 4096) return res.status(400).json({ message: 'Geçersiz bildirim anahtarı.' });
+    await PushToken.findOneAndUpdate({ token }, { user: req.karinaUser._id, token, updatedAt: new Date() }, { upsert: true });
+    return res.json({ registered: true });
+  } catch (error) { return next(error); }
+});
+app.delete("/api/push-tokens", requireFirebaseUser, async (req, res, next) => {
+  try {
+    await PushToken.deleteOne({ user: req.karinaUser._id, token: String(req.body.token || '') });
+    return res.json({ removed: true });
+  } catch (error) { return next(error); }
+});
 app.get("/api/notifications", requireFirebaseUser, async (req, res, next) => {
   try {
     const notifications = await Notification.find({ recipient: req.karinaUser._id })
@@ -451,8 +467,14 @@ app.get("/api/conversations", requireFirebaseUser, async (req, res, next) => {
       .sort({ lastMessageAt: -1 })
       .populate("participants", "fullName username avatarUrl role")
       .lean();
+    const unread = await Message.aggregate([
+      { $match: { conversation: { $in: conversations.map(c => c._id) }, sender: { $ne: req.karinaUser._id }, readAt: null } },
+      { $group: { _id: "$conversation", count: { $sum: 1 } } },
+    ]);
+    const counts = new Map(unread.map(item => [item._id.toString(), item.count]));
     return res.json(conversations.map((conversation) => ({
       ...conversation,
+      unreadCount: counts.get(conversation._id.toString()) || 0,
       otherUser: conversation.participants.find((person) => !person._id.equals(req.karinaUser._id)),
     })));
   } catch (error) {
@@ -492,10 +514,22 @@ app.get("/api/conversations/:id/messages", requireFirebaseUser, async (req, res,
       .limit(200)
       .populate("sender", "fullName username avatarUrl")
       .lean();
-    return res.json(messages.map((message) => ({ ...message, isMine: message.sender._id.equals(req.karinaUser._id) })));
+    return res.json(messages.map((message) => ({ ...message, isMine: Boolean(message.sender?._id?.equals(req.karinaUser._id)) })));
   } catch (error) {
     return next(error);
   }
+});
+
+app.patch("/api/conversations/:id/read", requireFirebaseUser, async (req, res, next) => {
+  try {
+    if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Sohbet bulunamadı." });
+    const conversation = await Conversation.findOne({ _id: req.params.id, participants: req.karinaUser._id }).select("_id");
+    if (!conversation) return res.status(404).json({ message: "Sohbet bulunamadı." });
+    const readAt = new Date();
+    await Message.updateMany({ conversation: conversation._id, sender: { $ne: req.karinaUser._id }, readAt: null }, { $set: { readAt } });
+    await Notification.updateMany({ recipient: req.karinaUser._id, conversation: conversation._id, type: "message", readAt: null }, { $set: { readAt } });
+    return res.json({ updated: true });
+  } catch (error) { return next(error); }
 });
 
 app.post("/api/conversations/:id/messages", requireFirebaseUser, async (req, res, next) => {
@@ -512,7 +546,16 @@ app.post("/api/conversations/:id/messages", requireFirebaseUser, async (req, res
     conversation.lastMessage = text;
     conversation.lastMessageAt = message.createdAt;
     await conversation.save();
-    await Notification.create({ recipient, actor: req.karinaUser._id, type: "message", message: text });
+    if (recipient) {
+      try {
+        await Notification.create({ recipient, actor: req.karinaUser._id, conversation: conversation._id, type: "message", message: text });
+      } catch (notificationError) {
+        console.error("Mesaj bildirimi kaydedilemedi:", notificationError.message);
+      }
+      // Push delivery must never turn a successfully saved message into a failed send.
+      sendMessagePush(recipient, conversation._id, req.karinaUser.fullName)
+        .catch(error => console.error('Mesaj anlık bildirimi gönderilemedi:', error.message));
+    }
     await message.populate("sender", "fullName username avatarUrl");
     return res.status(201).json({ ...message.toObject(), isMine: true });
   } catch (error) {
