@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html>
+<html lang="tr">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -17,6 +17,7 @@
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <meta name="description" content="Karina — kariyerini keşfet, projelerini paylaş ve kodla öğren.">
   <meta name="theme-color" content="#607CBC">
@@ -49,8 +50,37 @@
 
   <title>Karina — Kariyer ve Yazılım Ağı</title>
   <link rel="manifest" href="manifest.json">
+  <style>
+    #karina-intro { position:fixed; inset:0; z-index:10; overflow:auto;
+      background:#ebeff3; color:#121c2d; font:16px/1.6 system-ui,sans-serif;
+      display:grid; place-items:center; padding:24px; }
+    #karina-intro article { max-width:620px; background:#fafafa; padding:32px;
+      border:1px solid #c5d2e0; border-radius:20px; }
+    #karina-intro h1 { color:#203d91; line-height:1.2; }
+    #karina-intro a { color:#203d91; }
+  </style>
 </head>
 <body>
+  <main id="karina-intro">
+    <article>
+      <p>Karina</p>
+      <h1>Kariyer ve yazılım topluluğu</h1>
+      <p>Karina, geliştiricilerin projelerini paylaşabildiği, kariyer alanlarını
+        keşfedebildiği ve birbirleriyle mesajlaşabildiği bir topluluk platformudur.</p>
+      <p id="karina-loading" role="status">Karina web uygulaması açılıyor…</p>
+      <a href="/hakkimizda/">Karina hakkında</a>
+    </article>
+  </main>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var intro = document.getElementById('karina-intro');
+      if (intro) intro.remove();
+    });
+    window.addEventListener('error', function () {
+      var status = document.getElementById('karina-loading');
+      if (status) status.textContent = 'Uygulama açılamadı. Sayfayı yenileyip tekrar deneyin.';
+    });
+  </script>
   <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
