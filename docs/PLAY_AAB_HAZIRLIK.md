@@ -1,4 +1,4 @@
-# BuildLab Play testi için AAB hazırlığı
+# Karina Play testi için AAB hazırlığı
 
 ## Önce kontrol
 
@@ -29,7 +29,7 @@ Panodaki değeri yalnızca ilgili GitHub secret alanına yapıştırın. İşlem
 ## AAB oluşturma ve test
 
 1. GitHub Actions içinden Build Google Play AAB iş akışını çalıştırın. İş akışının çalıştırılabilmesi için dosyanın varsayılan dalda da bulunması gerekebilir.
-2. Daha önce yüklenmemiş, artan bir build_number girin. İş akışı imzalı AAB’yi buildlab-play-aab adlı indirilebilir çıktı olarak saklar.
+2. Daha önce yüklenmemiş, artan bir build_number girin. İş akışı imzalı AAB’yi karina-play-aab adlı indirilebilir çıktı olarak saklar.
 3. Play Console’da ilgili uygulamayı seçin. Test and release → Testing → Internal testing veya Closed testing altında yeni sürüm oluşturup AAB’yi yükleyin.
 4. Test kullanıcılarını ekleyin ve katılım bağlantısını paylaşın. Kapalı test için gerekli koşulları hesap türünüze göre kontrol edin.
 5. Play üzerinden yüklenen sürümde Google ile giriş, gönderi, takip, mesaj, profil fotoğrafı, şikâyet, engelleme ve hesap silmeyi test edin.
