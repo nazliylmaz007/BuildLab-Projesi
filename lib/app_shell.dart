@@ -2702,7 +2702,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       idToken: token,
       conversationId: widget.conversationId,
     );
-    _signature = messages.map((m) => _string(m['_id'])).join(',');
+    _signature = messages.map((m) => '${_string(m['_id'])}:${_string(m['deletedAt'])}').join(',');
     if (messages.any((m) => m['isMine'] != true && m['readAt'] == null)) {
       try {
         await KariyerApi.readConversation(idToken: token, conversationId: widget.conversationId);
@@ -2710,6 +2710,59 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     return messages;
   }
+
+  Future<void> _deleteMessage(_Json message, bool forEveryone) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Mesaj silinsin mi?'),
+        content: Text(forEveryone
+            ? 'Mesaj sohbetin iki tarafı için silinecek.'
+            : 'Mesaj yalnızca senin sohbetinden kaldırılacak.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Vazgeç')),
+          TextButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Sil')),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return;
+    setState(() => _sending = true);
+    try {
+      final token = await user.getIdToken();
+      if (token == null) throw const KariyerApiException('Oturum yenilenemedi.');
+      await KariyerApi.deleteMessage(
+        idToken: token,
+        conversationId: widget.conversationId,
+        messageId: _string(message['_id']),
+        forEveryone: forEveryone,
+      );
+      if (!mounted) return;
+      setState(() => _messages = _loadMessages());
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Mesaj silindi.')));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(error is KariyerApiException ? error.message : 'Mesaj silinemedi.'),
+        ));
+      }
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Widget _messageMenu(_Json message) => PopupMenuButton<bool>(
+    tooltip: 'Mesaj seçenekleri',
+    icon: const Icon(Icons.more_horiz, size: 18, color: labMuted),
+    padding: EdgeInsets.zero,
+    onSelected: (everyone) => _deleteMessage(message, everyone),
+    itemBuilder: (_) => [
+      const PopupMenuItem(value: false, child: Text('Benden sil')),
+      if (message['isMine'] == true && message['deletedAt'] == null)
+        const PopupMenuItem(value: true, child: Text('Herkesten sil')),
+    ],
+  );
 
   Future<void> _sendMessage() async {
     final text = _controller.text.trim();
@@ -2807,7 +2860,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 borderRadius: BorderRadius.circular(13),
                               ),
                               child: Text(
-                                _string(message['text']),
+                                message['deletedAt'] != null ? 'Bu mesaj silindi.' : _string(message['text']),
                                 style: TextStyle(
                                   color: message['isMine'] == true
                                       ? Colors.white
@@ -2817,12 +2870,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(3, 4, 3, 15),
-                              child: Text(
-                                _timeAgo(message['createdAt']),
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: labMuted,
-                                ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(_timeAgo(message['createdAt']), style: const TextStyle(fontSize: 11, color: labMuted)),
+                                  _messageMenu(message),
+                                ],
                               ),
                             ),
                           ],

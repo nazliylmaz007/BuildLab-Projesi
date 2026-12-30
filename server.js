@@ -468,12 +468,20 @@ app.get("/api/conversations", requireFirebaseUser, async (req, res, next) => {
       .populate("participants", "fullName username avatarUrl role")
       .lean();
     const unread = await Message.aggregate([
-      { $match: { conversation: { $in: conversations.map(c => c._id) }, sender: { $ne: req.karinaUser._id }, readAt: null } },
+      { $match: { conversation: { $in: conversations.map(c => c._id) }, sender: { $ne: req.karinaUser._id }, readAt: null, deletedAt: null, hiddenFor: { $ne: req.karinaUser._id } } },
       { $group: { _id: "$conversation", count: { $sum: 1 } } },
     ]);
     const counts = new Map(unread.map(item => [item._id.toString(), item.count]));
+    const previews = await Message.aggregate([
+      { $match: { conversation: { $in: conversations.map(c => c._id) }, hiddenFor: { $ne: req.karinaUser._id } } },
+      { $sort: { createdAt: -1, _id: -1 } },
+      { $group: { _id: "$conversation", text: { $first: "$text" }, deletedAt: { $first: "$deletedAt" } } },
+    ]);
+    const previewById = new Map(previews.map(item => [item._id.toString(), item]));
     return res.json(conversations.map((conversation) => ({
       ...conversation,
+      lastMessage: previewById.get(conversation._id.toString())?.deletedAt
+        ? "Bu mesaj silindi." : (previewById.get(conversation._id.toString())?.text || ""),
       unreadCount: counts.get(conversation._id.toString()) || 0,
       otherUser: conversation.participants.find((person) => !person._id.equals(req.karinaUser._id)),
     })));
@@ -509,15 +517,50 @@ app.get("/api/conversations/:id/messages", requireFirebaseUser, async (req, res,
     if (!mongoose.isValidObjectId(req.params.id)) return res.status(404).json({ message: "Sohbet bulunamadı." });
     const conversation = await Conversation.findOne({ _id: req.params.id, participants: req.karinaUser._id });
     if (!conversation) return res.status(404).json({ message: "Sohbet bulunamadı." });
-    const messages = await Message.find({ conversation: conversation._id })
-      .sort({ createdAt: 1 })
+    const messages = await Message.find({ conversation: conversation._id, hiddenFor: { $ne: req.karinaUser._id } })
+      .sort({ createdAt: -1, _id: -1 })
       .limit(200)
       .populate("sender", "fullName username avatarUrl")
       .lean();
-    return res.json(messages.map((message) => ({ ...message, isMine: Boolean(message.sender?._id?.equals(req.karinaUser._id)) })));
+    return res.json(messages.reverse().map((message) => ({
+      _id: message._id, sender: message.sender, createdAt: message.createdAt,
+      readAt: message.readAt, deletedAt: message.deletedAt,
+      text: message.deletedAt ? "" : message.text,
+      isMine: Boolean(message.sender?._id?.equals(req.karinaUser._id)),
+    })));
   } catch (error) {
     return next(error);
   }
+});
+
+app.delete("/api/conversations/:id/messages/:messageId", requireFirebaseUser, async (req, res, next) => {
+  try {
+    const { id, messageId } = req.params;
+    const scope = req.query.scope;
+    if (!mongoose.isValidObjectId(id) || !mongoose.isValidObjectId(messageId))
+      return res.status(404).json({ message: "Mesaj bulunamadı." });
+    if (scope !== "me" && scope !== "everyone")
+      return res.status(400).json({ message: "Silme seçeneği geçersiz." });
+    const conversation = await Conversation.findOne({ _id: id, participants: req.karinaUser._id }).select("_id");
+    if (!conversation) return res.status(404).json({ message: "Sohbet bulunamadı." });
+    const message = await Message.findOne({ _id: messageId, conversation: id });
+    if (!message) return res.status(404).json({ message: "Mesaj bulunamadı." });
+    if (scope === "everyone" && !message.sender.equals(req.karinaUser._id))
+      return res.status(403).json({ message: "Yalnızca kendi mesajını herkesten silebilirsin." });
+    const notificationMatch = {
+      type: "message", conversation: id, actor: message.sender,
+      $or: [{ messageId: message._id }, { messageId: null, message: message.text }],
+    };
+    if (scope === "me") {
+      await Message.updateOne({ _id: message._id }, { $addToSet: { hiddenFor: req.karinaUser._id } });
+      await Notification.deleteMany({ ...notificationMatch, recipient: req.karinaUser._id });
+    } else {
+      await Message.updateOne({ _id: message._id }, { $set: { text: "", deletedAt: message.deletedAt || new Date() } });
+      await Notification.deleteMany(notificationMatch);
+      await Conversation.updateOne({ _id: id, lastMessageAt: message.createdAt }, { $set: { lastMessage: "Bu mesaj silindi." } });
+    }
+    return res.json({ deleted: true });
+  } catch (error) { return next(error); }
 });
 
 app.patch("/api/conversations/:id/read", requireFirebaseUser, async (req, res, next) => {
@@ -526,7 +569,7 @@ app.patch("/api/conversations/:id/read", requireFirebaseUser, async (req, res, n
     const conversation = await Conversation.findOne({ _id: req.params.id, participants: req.karinaUser._id }).select("_id");
     if (!conversation) return res.status(404).json({ message: "Sohbet bulunamadı." });
     const readAt = new Date();
-    await Message.updateMany({ conversation: conversation._id, sender: { $ne: req.karinaUser._id }, readAt: null }, { $set: { readAt } });
+    await Message.updateMany({ conversation: conversation._id, sender: { $ne: req.karinaUser._id }, readAt: null, hiddenFor: { $ne: req.karinaUser._id } }, { $set: { readAt } });
     await Notification.updateMany({ recipient: req.karinaUser._id, conversation: conversation._id, type: "message", readAt: null }, { $set: { readAt } });
     return res.json({ updated: true });
   } catch (error) { return next(error); }
@@ -548,7 +591,7 @@ app.post("/api/conversations/:id/messages", requireFirebaseUser, async (req, res
     await conversation.save();
     if (recipient) {
       try {
-        await Notification.create({ recipient, actor: req.karinaUser._id, conversation: conversation._id, type: "message", message: text });
+        await Notification.create({ recipient, actor: req.karinaUser._id, conversation: conversation._id, messageId: message._id, type: "message", message: text });
       } catch (notificationError) {
         console.error("Mesaj bildirimi kaydedilemedi:", notificationError.message);
       }
