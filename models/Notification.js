@@ -6,6 +6,7 @@ const notificationSchema = new mongoose.Schema(
     actor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
     type: { type: String, enum: ["like", "comment", "message", "follow"], required: true },
     post: { type: mongoose.Schema.Types.ObjectId, ref: "Post", default: null },
+    conversation: { type: mongoose.Schema.Types.ObjectId, ref: "Conversation", default: null },
     message: { type: String, default: "" },
     readAt: { type: Date, default: null },
     createdAt: { type: Date, default: Date.now, index: true },
