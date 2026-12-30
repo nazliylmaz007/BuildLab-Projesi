@@ -29,7 +29,21 @@ const _surface = Colors.white;
 typedef _Json = Map<String, dynamic>;
 
 String? _devicePushToken;
-bool get _supportsDevicePush => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+String? _webPushKey;
+bool get _supportsDevicePush => kIsWeb || defaultTargetPlatform == TargetPlatform.android;
+
+Future<String?> _loadWebPushKey() async {
+  if (_webPushKey != null) return _webPushKey;
+  final response = await http.get(Uri.base.resolve('/push-config.json'));
+  if (response.statusCode != 200) return null;
+  final config = jsonDecode(response.body) as Map<String, dynamic>;
+  _webPushKey = config['vapidKey'] as String?;
+  return _webPushKey;
+}
+
+Future<String?> _getPushToken() => FirebaseMessaging.instance.getToken(
+  vapidKey: kIsWeb ? _webPushKey : null,
+);
 
 Future<void> _signOutWithPush() async {
   final token = _devicePushToken;
@@ -72,7 +86,24 @@ class _AppShellState extends State<AppShell> {
   @override
   void initState() {
     super.initState();
-    if (_supportsDevicePush) WidgetsBinding.instance.addPostFrameCallback((_) => _startPush());
+    if (_supportsDevicePush) WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (kIsWeb) {
+        _resumeBrowserPush();
+      } else {
+        _startPush();
+      }
+    });
+  }
+
+  Future<void> _resumeBrowserPush() async {
+    try {
+      final key = await _loadWebPushKey();
+      if (!mounted || key == null || key.isEmpty) return;
+      final settings = await FirebaseMessaging.instance.getNotificationSettings();
+      if (mounted && settings.authorizationStatus == AuthorizationStatus.authorized) {
+        await _startPush();
+      }
+    } catch (_) {}
   }
 
   Future<void> _registerPush(String token) async {
@@ -93,7 +124,7 @@ class _AppShellState extends State<AppShell> {
     _pushRetry = Timer(const Duration(seconds: 30), () async {
       if (!mounted || FirebaseAuth.instance.currentUser == null) return;
       try {
-        final token = await FirebaseMessaging.instance.getToken();
+        final token = await _getPushToken();
         if (token != null) await _registerPush(token);
         else _schedulePushRetry();
       } catch (_) { _schedulePushRetry(); }
@@ -116,7 +147,7 @@ class _AppShellState extends State<AppShell> {
         ));
       });
       _openedPush = FirebaseMessaging.onMessageOpenedApp.listen(_openPush);
-      final token = await messaging.getToken();
+      final token = await _getPushToken();
       if (token != null) await _registerPush(token);
       final initial = await messaging.getInitialMessage();
       if (initial != null) _openPush(initial);
@@ -3461,12 +3492,58 @@ class NotificationPreferencesPage extends StatefulWidget {
 class _NotificationPreferencesPageState
     extends State<NotificationPreferencesPage> {
   bool _likes = true, _comments = true, _messages = true;
+  String? _browserKey;
+  bool _enablingBrowser = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (kIsWeb) {
+      _loadWebPushKey().then((key) {
+        if (mounted) setState(() => _browserKey = key);
+      }).catchError((_) {});
+    }
+  }
+
+  Future<void> _enableBrowserPush() async {
+    if (_enablingBrowser || _browserKey == null || _browserKey!.isEmpty) return;
+    setState(() => _enablingBrowser = true);
+    try {
+      final permission = await FirebaseMessaging.instance.requestPermission();
+      if (permission.authorizationStatus == AuthorizationStatus.denied) {
+        throw StateError('Tarayıcı bildirim izni verilmedi.');
+      }
+      final token = await _getPushToken();
+      final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (token == null || idToken == null) throw StateError('Bildirim bağlantısı kurulamadı.');
+      await KariyerApi.registerPushToken(idToken: idToken, token: token);
+      _devicePushToken = token;
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tarayıcı bildirimleri etkinleştirildi.')),
+      );
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tarayıcı bildirimi etkinleştirilemedi. İzinleri kontrol et.')),
+      );
+    } finally {
+      if (mounted) setState(() => _enablingBrowser = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Bildirimler')),
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (kIsWeb)
+          OutlinedButton.icon(
+            onPressed: _browserKey == null || _browserKey!.isEmpty || _enablingBrowser
+                ? null : _enableBrowserPush,
+            icon: const Icon(Icons.notifications_active_outlined),
+            label: Text(_browserKey == null || _browserKey!.isEmpty
+                ? 'Tarayıcı bildirimi henüz yapılandırılmadı' : 'Tarayıcı bildirimlerini aç'),
+          ),
         const Text(
           'Hangi etkinlikler için bildirim alacağını seç.',
           style: TextStyle(color: _muted),
