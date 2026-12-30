@@ -50,4 +50,4 @@ async function sendMessagePush(userId, conversationId, senderName) {
   }));
 }
 
-module.exports = { sendMessagePush };
+module.exports = { sendMessagePush, isPushConfigured: () => Boolean(credentials()) };

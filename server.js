@@ -15,7 +15,7 @@ const Notification = require("./models/Notification");
 const Conversation = require("./models/Conversation");
 const Message = require("./models/Message");
 const PushToken = require("./models/PushToken");
-const { sendMessagePush } = require("./services/messagePush");
+const { sendMessagePush, isPushConfigured } = require("./services/messagePush");
 const Project = require("./models/Project");
 const User = require("./models/User");
 const Report = require("./models/Report");
@@ -241,6 +241,7 @@ app.get("/api/health", (_req, res) => {
   res.status(connected ? 200 : 503).json({
     status: connected ? "healthy" : "unavailable",
     database: connected ? "connected" : "disconnected",
+    pushConfigured: isPushConfigured(),
     timestamp: new Date().toISOString(),
   });
 });

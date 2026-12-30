@@ -67,6 +67,7 @@ class _AppShellState extends State<AppShell> {
   String _colorBlindMode = labThemeController.mode;
   StreamSubscription<String>? _pushTokenSubscription;
   StreamSubscription<RemoteMessage>? _foregroundPush, _openedPush;
+  Timer? _pushRetry;
 
   @override
   void initState() {
@@ -75,10 +76,28 @@ class _AppShellState extends State<AppShell> {
   }
 
   Future<void> _registerPush(String token) async {
-    final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
-    if (idToken == null || !mounted) return;
-    await KariyerApi.registerPushToken(idToken: idToken, token: token);
-    _devicePushToken = token;
+    try {
+      final idToken = await FirebaseAuth.instance.currentUser?.getIdToken();
+      if (idToken == null || !mounted) return;
+      await KariyerApi.registerPushToken(idToken: idToken, token: token);
+      _devicePushToken = token;
+      _pushRetry?.cancel();
+    } catch (_) {
+      _schedulePushRetry();
+    }
+  }
+
+  void _schedulePushRetry() {
+    if (!mounted) return;
+    _pushRetry?.cancel();
+    _pushRetry = Timer(const Duration(seconds: 30), () async {
+      if (!mounted || FirebaseAuth.instance.currentUser == null) return;
+      try {
+        final token = await FirebaseMessaging.instance.getToken();
+        if (token != null) await _registerPush(token);
+        else _schedulePushRetry();
+      } catch (_) { _schedulePushRetry(); }
+    });
   }
 
   Future<void> _startPush() async {
@@ -103,6 +122,7 @@ class _AppShellState extends State<AppShell> {
       if (initial != null) _openPush(initial);
     } catch (_) {
       // In-app unread indicators remain available if device push is unavailable.
+      _schedulePushRetry();
     }
   }
 
@@ -119,6 +139,7 @@ class _AppShellState extends State<AppShell> {
 
   @override
   void dispose() {
+    _pushRetry?.cancel();
     _pushTokenSubscription?.cancel();
     _foregroundPush?.cancel();
     _openedPush?.cancel();
@@ -254,7 +275,10 @@ class _WebNavigation extends StatelessWidget {
               padding: const EdgeInsets.only(left: 8, bottom: 28),
               child: Row(
                 children: [
-                  Icon(Icons.terminal_rounded, color: colors.primary, size: 30),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: Image.asset('assets/auth/karina_logo.png', width: 32, height: 32),
+                  ),
                   const SizedBox(width: 10),
                   Text(
                     'Karina',
@@ -276,10 +300,9 @@ class _WebNavigation extends StatelessWidget {
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  leading: Icon(
-                    _LabNavigation.icons[i],
-                    color: selected == i ? colors.primary : colors.onSurface,
-                  ),
+                  leading: i == 4
+                      ? _MessageNavIcon(active: selected == i, color: selected == i ? colors.primary : colors.onSurface)
+                      : Icon(_LabNavigation.icons[i], color: selected == i ? colors.primary : colors.onSurface),
                   title: Text(
                     _LabNavigation.labels[i],
                     style: TextStyle(
@@ -412,11 +435,9 @@ class _LabNavigation extends StatelessWidget {
                                 : Colors.transparent,
                             borderRadius: BorderRadius.circular(20),
                           ),
-                          child: Icon(
-                            icons[i],
-                            size: 18,
-                            color: selected == i ? colors.primary : labMuted,
-                          ),
+                          child: i == 4
+                              ? _MessageNavIcon(active: selected == i, color: selected == i ? colors.primary : labMuted)
+                              : Icon(icons[i], size: 18, color: selected == i ? colors.primary : labMuted),
                         ),
                         const SizedBox(height: 3),
                         Text(
@@ -443,6 +464,78 @@ class _LabNavigation extends StatelessWidget {
       ),
     );
   }
+}
+
+class _MessageNavIcon extends StatefulWidget {
+  const _MessageNavIcon({required this.active, required this.color});
+  final bool active;
+  final Color color;
+  @override
+  State<_MessageNavIcon> createState() => _MessageNavIconState();
+}
+
+class _MessageNavIconState extends State<_MessageNavIcon> with WidgetsBindingObserver {
+  Timer? _timer;
+  int _count = 0;
+  bool _loading = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _start();
+  }
+
+  void _start() {
+    _timer?.cancel();
+    _timer = Timer.periodic(const Duration(seconds: 8), (_) => _refresh());
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (_loading || user == null || !mounted) return;
+    _loading = true;
+    try {
+      final token = await user.getIdToken();
+      if (token == null) return;
+      final conversations = await KariyerApi.conversations(idToken: token);
+      final count = conversations.fold<int>(0, (sum, item) => sum + ((item['unreadCount'] as num?)?.toInt() ?? 0));
+      if (mounted && count != _count) setState(() => _count = count);
+    } catch (_) {
+      // Keep the last count until the connection returns.
+    } finally {
+      _loading = false;
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _MessageNavIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active) _refresh();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _start();
+    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) _timer?.cancel();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Badge(
+    isLabelVisible: _count > 0,
+    label: Text(_count > 99 ? '99+' : '+$_count', style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w700)),
+    offset: const Offset(10, -6),
+    child: Icon(Icons.chat_bubble_outline, size: 18, color: widget.color,
+      semanticLabel: _count > 0 ? 'Mesajlar, $_count okunmamış mesaj' : 'Mesajlar'),
+  );
 }
 
 class _PageHeader extends StatelessWidget {
@@ -2550,42 +2643,59 @@ class _NewConversationDialogState extends State<_NewConversationDialog> {
   List<_Json> _users = const [];
   bool _loading = false;
   String? _error;
+  Timer? _debounce;
+  int _searchVersion = 0;
 
-  Future<void> _searchUsers() async {
-    final query = _query.text.trim();
-    if (query.length < 2) {
-      setState(() => _error = 'En az iki harf yazıp ara.');
-      return;
-    }
+  void _queueSearch(String value) {
+    _debounce?.cancel();
+    final version = ++_searchVersion;
+    final query = value.trim();
+    setState(() {
+      _users = const [];
+      _error = null;
+      _loading = query.isNotEmpty;
+    });
+    if (query.isEmpty) return;
+    _debounce = Timer(const Duration(milliseconds: 350), () => _searchUsers(query, version));
+  }
+
+  Future<void> _searchUsers(String query, int version) async {
     final user = FirebaseAuth.instance.currentUser;
     if (user == null) {
-      setState(() => _error = 'Önce hesabına giriş yap.');
+      if (mounted && version == _searchVersion) setState(() {
+        _error = 'Önce hesabına giriş yap.';
+        _loading = false;
+      });
       return;
     }
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
     try {
       final token = await user.getIdToken();
       if (token == null)
         throw const KariyerApiException('Oturum yenilenemedi.');
       final users = await KariyerApi.searchUsers(idToken: token, query: query);
-      if (mounted) setState(() => _users = users);
+      if (!mounted || version != _searchVersion) return;
+      final needle = query.toLowerCase();
+      bool startsWithQuery(_Json person) =>
+          _string(person['username']).toLowerCase().startsWith(needle) ||
+          _string(person['fullName']).toLowerCase().split(RegExp(r'\s+')).any((part) => part.startsWith(needle));
+      users.sort((a, b) => (startsWithQuery(b) ? 1 : 0).compareTo(startsWithQuery(a) ? 1 : 0));
+      setState(() => _users = users.take(20).toList());
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || version != _searchVersion) return;
       setState(
         () => _error = error is KariyerApiException
             ? error.message
             : 'Kullanıcılar aranamadı.',
       );
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted && version == _searchVersion) setState(() => _loading = false);
     }
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
+    _searchVersion++;
     _query.dispose();
     super.dispose();
   }
@@ -2602,14 +2712,11 @@ class _NewConversationDialogState extends State<_NewConversationDialog> {
             controller: _query,
             autofocus: true,
             textInputAction: TextInputAction.search,
-            onSubmitted: (_) => _searchUsers(),
+            onChanged: _queueSearch,
+            onSubmitted: _queueSearch,
             decoration: InputDecoration(
               hintText: 'İsim veya kullanıcı adı ara',
               prefixIcon: const Icon(Icons.search),
-              suffixIcon: IconButton(
-                onPressed: _loading ? null : _searchUsers,
-                icon: const Icon(Icons.arrow_forward),
-              ),
             ),
           ),
           const SizedBox(height: 10),
@@ -2620,7 +2727,7 @@ class _NewConversationDialogState extends State<_NewConversationDialog> {
                 ? Center(child: Text(_error!, textAlign: TextAlign.center))
                 : _users.isEmpty
                 ? const Center(
-                    child: Text('Bir kullanıcı bulmak için arama yap.'),
+                    child: Text('İsim veya kullanıcı adı yaz. Sonuçlar otomatik görünecek.'),
                   )
                 : ListView.builder(
                     itemCount: _users.length,
