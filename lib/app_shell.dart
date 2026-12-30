@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderBox;
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
@@ -2439,6 +2440,7 @@ class _MessagesPageState extends State<MessagesPage> with WidgetsBindingObserver
     super.initState();
     _conversations = _loadConversations();
     WidgetsBinding.instance.addObserver(this);
+    if (kIsWeb && widget.active) BrowserContextMenu.disableContextMenu();
     _scheduleRefresh();
   }
 
@@ -2462,6 +2464,13 @@ class _MessagesPageState extends State<MessagesPage> with WidgetsBindingObserver
   void didUpdateWidget(covariant MessagesPage oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.active != widget.active) {
+      if (kIsWeb) {
+        if (widget.active) {
+          BrowserContextMenu.disableContextMenu();
+        } else {
+          BrowserContextMenu.enableContextMenu();
+        }
+      }
       _scheduleRefresh();
       if (widget.active) _refresh();
     }
@@ -2551,9 +2560,22 @@ class _MessagesPageState extends State<MessagesPage> with WidgetsBindingObserver
     } finally { _deleting.remove(id); }
   }
 
+  Future<void> _showConversationMenu(Offset position, String id, String name) async {
+    final overlay = Navigator.of(context).overlay?.context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final point = overlay.globalToLocal(position);
+    final selected = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(point & Size.zero, Offset.zero & overlay.size),
+      items: const [PopupMenuItem(value: 'delete', child: Text('Sohbeti sil'))],
+    );
+    if (mounted && selected == 'delete') await _deleteConversation(id, name);
+  }
+
   @override
   void dispose() {
     _timer?.cancel();
+    if (kIsWeb && widget.active) BrowserContextMenu.enableContextMenu();
     WidgetsBinding.instance.removeObserver(this);
     _search.dispose();
     super.dispose();
@@ -2624,6 +2646,7 @@ class _MessagesPageState extends State<MessagesPage> with WidgetsBindingObserver
                 return InkWell(
                   borderRadius: BorderRadius.circular(14),
                   onLongPress: () => _deleteConversation(_string(c['_id']), name),
+                  onSecondaryTapUp: (details) => _showConversationMenu(details.globalPosition, _string(c['_id']), name),
                   onTap: () async {
                     await Navigator.of(context).push<void>(
                       MaterialPageRoute<void>(
@@ -2682,6 +2705,9 @@ class _MessagesPageState extends State<MessagesPage> with WidgetsBindingObserver
                         ),
                         PopupMenuButton<String>(
                           tooltip: 'Sohbet seçenekleri',
+                          icon: Icon(Icons.more_horiz, size: 26, color: Theme.of(context).colorScheme.onSurface),
+                          constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+                          padding: const EdgeInsets.all(8),
                           onSelected: (_) => _deleteConversation(_string(c['_id']), name),
                           itemBuilder: (_) => const [
                             PopupMenuItem(value: 'delete', child: Text('Sohbeti sil')),
